@@ -1,0 +1,84 @@
+# Stellaris FTL Overhaul: FTL inhibitor and FTL magnet station buildings.
+# FTL magnet station building (tech_ftl_magnet), see
+# component_templates/ftl_overhaul_magnet.txt. The AI builds it in its border fortresses (starbase type
+# sfortress: generated copy of common/starbase_types/00_starbase_types.txt, tools/make_starbase_types.py).
+ftl_magnet_building = {
+	icon = "GFX_ftl_magnet_building"
+	construction_days = 180
+	category = sm_aura_cat
+
+	potential = {
+		exists = owner
+		owner = {
+			has_technology = tech_ftl_magnet
+		}
+		is_normal_starbase = yes
+	}
+
+	possible = {
+		custom_tooltip = {
+			fail_text = "requires_starport"
+			has_starbase_size >= starbase_starport
+		}
+	}
+
+	resources = {
+		category = starbase_buildings
+		cost = {
+			alloys = 150
+		}
+		upkeep = {
+			energy = 3
+		}
+	}
+
+	equipped_component = "STARBASE_AURA_FTL_MAGNET"
+
+	show_in_tech = "tech_ftl_magnet"
+
+	ai_weight = {
+		weight = 100
+	}
+}
+
+# FTL inhibitor (tech_ftl_inhibitor): a building instead of the vanilla automatic starport component
+# (component FTL_INHIBITOR_STATION in component_templates/00_aaa_ftl_overhaul_inhibitor.txt). The AI
+# builds it in its border fortresses (generated copy of 00_starbase_types.txt).
+ftl_inhibitor_building = {
+	icon = "GFX_ftl_inhibitor_building"
+	construction_days = 180
+	category = sm_aura_cat
+
+	potential = {
+		exists = owner
+		owner = {
+			has_technology = tech_ftl_inhibitor
+		}
+		is_normal_starbase = yes
+	}
+
+	possible = {
+		custom_tooltip = {
+			fail_text = "requires_starport"
+			has_starbase_size >= starbase_starport
+		}
+	}
+
+	resources = {
+		category = starbase_buildings
+		cost = {
+			alloys = 100
+		}
+		upkeep = {
+			energy = 2
+		}
+	}
+
+	equipped_component = "FTL_INHIBITOR_STATION"
+
+	show_in_tech = "tech_ftl_inhibitor"
+
+	ai_weight = {
+		weight = 100
+	}
+}

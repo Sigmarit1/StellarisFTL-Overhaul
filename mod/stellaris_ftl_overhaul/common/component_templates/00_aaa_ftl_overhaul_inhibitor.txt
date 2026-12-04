@@ -1,0 +1,88 @@
+# Stellaris FTL Overhaul: the FTL inhibitor is a starbase building (common/starbase_buildings/
+# ftl_overhaul_buildings.txt: ftl_inhibitor_building, component FTL_INHIBITOR_STATION below) instead
+# of the vanilla required component of starports. The vanilla component STARBASE_AURA_FTL_INHIBITOR
+# stays (the required set ftl_inhibitor of the starbase sizes and fixed designs use it) but does
+# nothing. The first definition of a component key wins: this file loads before the vanilla one.
+utility_component_template = {
+	key = "STARBASE_AURA_FTL_INHIBITOR"
+	size = medium
+	icon = "GFX_ship_part_empty_ftl_drive"
+	icon_frame = 1
+	power = 0
+
+	prerequisites = { "tech_ftl_inhibitor" }
+	component_set = "ftl_inhibitor"
+
+	ai_weight = {
+		weight = 2
+	}
+}
+
+# The inhibitor of the building: the vanilla effect (ftl_inhibitor + aura) and its catch radius for
+# warp / wormhole jumps (ftl_overhaul_inhibitor_radius, StellarisFTL DLL; tiers can have their own).
+utility_component_template = {
+	key = "FTL_INHIBITOR_STATION"
+	size = medium
+	icon = "GFX_ship_part_aura_snare"
+	icon_frame = 1
+	power = 0
+
+	ftl_inhibitor = yes
+	ftl_overhaul_inhibitor_radius = 50
+
+	hostile_aura = {
+		name = "aura_starbase_ftl_inhibitor"
+		system_wide = yes
+
+		stack_info = {
+			id = hostile_flt_inhibitor_aura
+			priority = 10
+		}
+
+		modifier = {
+			ship_emergency_ftl_min_days_mult = 1
+		}
+	}
+}
+
+# Fallen empires keep the vanilla automatic inhibitor on their starbases: a member of the required set
+# ftl_inhibitor only they may use (the starbase picks the best component of the set by itself; their
+# fixed designs name it too: generated copy of fallen_empire_ship_designs.txt, tools/make_fe_designs.py).
+utility_component_template = {
+	key = "FTL_INHIBITOR_FALLEN"
+	size = medium
+	icon = "GFX_ship_part_aura_snare"
+	icon_frame = 1
+	power = 0
+
+	component_set = "ftl_inhibitor"
+	potential = {
+		from = {
+			OR = {
+				is_country_type = fallen_empire
+				is_country_type = awakened_fallen_empire
+			}
+		}
+	}
+
+	ftl_inhibitor = yes
+	ftl_overhaul_inhibitor_radius = 50
+
+	hostile_aura = {
+		name = "aura_starbase_ftl_inhibitor"
+		system_wide = yes
+
+		stack_info = {
+			id = hostile_flt_inhibitor_aura
+			priority = 10
+		}
+
+		modifier = {
+			ship_emergency_ftl_min_days_mult = 1
+		}
+	}
+
+	ai_weight = {
+		weight = 10
+	}
+}

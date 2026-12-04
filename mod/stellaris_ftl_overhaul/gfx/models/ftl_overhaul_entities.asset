@@ -1,0 +1,106 @@
+# Stellaris FTL Overhaul: FTL effect of ships with a warp drive, exactly as in 1.9.
+# 4.x points the particle names warp_wind_up_effect / warp_wind_down_effect /
+# ftl_in_ship_particle / ftl_out_ship_particle at new files (*_2); the 1.9 files are still
+# defined as *_orig_* particles (gfx/particles/_ships_particles.gfx), so this entity uses those.
+# The animation lives here; the StellarisFTL DLL only picks this entity for the windup of
+# warp ships, the bypass ftl_warp_anchor uses it for jump out / jump in (ftl_ship_effect).
+
+entity = {
+	name = "ftl_overhaul_warp_ship_effect_entity"
+
+	default_state = "wind_down"
+	state = { name = "wind_up"
+		start_event = { particle = "warp_wind_up_orig_effect" keep_particle = yes trigger_once = yes sound = { soundeffect = "ftl_warp_charge_up_ship" } }
+	}
+	state = { name = "wind_down"
+		start_event = { particle = "warp_wind_down_orig_effect" keep_particle = yes trigger_once = yes }
+	}
+	state = { name = "jump_in" state_time = 1.0 looping = no
+		start_event = { particle = "ftl_in_ship_orig_particle" }
+		event = { trigger_once = yes sound = { soundeffect = "ftl_warp_jump_in_ship" } }
+	}
+	state = { name = "jump_out" state_time = 1.0 looping = no
+		start_event = { particle = "ftl_out_ship_orig_particle" }
+		event = { trigger_once = yes sound = { soundeffect = "ftl_warp_jump_out_ship" } }
+	}
+	scale = 1
+}
+
+# Wormhole (1.9): rings at the wormhole station while ships jump through it
+# (ftl_bypass_effect of the bypass ftl_wormhole_station).
+entity = {
+	name = "ftl_overhaul_wormhole_bypass_effect_entity"
+	pdxmesh = "ftl_overhaul_wormhole_rings_mesh"
+
+	# 1.9 rings: they open, the wormhole (particles, as natural wormholes) burns while the
+	# fleet passes, then they close. Texture: the vanilla wormhole_rings.dds (same file name).
+	# the wormhole body (ftl_overhaul_wormhole_body_entity) is a second effect entity that the
+	# StellarisFTL DLL plays together with this one (attached entities are not created for
+	# one-shot effects)
+
+	default_state = "idle"
+	state = { name = "idle" animation = "idle" }
+	state = { name = "jump_out" animation = "open" state_time = 6.0 looping = no next_state = "close"
+		event = { time = 0.0 particle = "wormhole_open_particle" keep_particle = no trigger_once = yes }
+		event = { time = 0.5 particle = "wormhole_active_effect" keep_particle = no trigger_once = yes }
+		event = { trigger_once = yes sound = { soundeffect = "ftl_wormhole_incoming_ship" } }
+	}
+	state = { name = "jump_in" animation = "open" state_time = 6.0 looping = no next_state = "close"
+		event = { time = 0.0 particle = "wormhole_open_particle" keep_particle = no trigger_once = yes }
+		event = { time = 0.5 particle = "wormhole_active_effect" keep_particle = no trigger_once = yes }
+		event = { trigger_once = yes sound = { soundeffect = "ftl_wormhole_incoming_ship" } }
+	}
+	state = { name = "close" animation = "close" state_time = 2.0 looping = no }
+	scale = 10.0
+
+	game_data = {
+		uv_animation_speed = -0.05
+		uv_animation_direction = { 0.4 0.4 }
+		bloom_factor = 0.8
+	}
+}
+
+# The wormhole body: the 4.6.1 natural wormhole look (the vanilla rings mesh with its UV-animated
+# texture and the idle particle on its effect_locator), inside the opening 1.9 rings. Played by
+# the StellarisFTL DLL next to ftl_overhaul_wormhole_bypass_effect_entity (same states).
+entity = {
+	name = "ftl_overhaul_wormhole_body_entity"
+	pdxmesh = "wormhole_rings_mesh"
+	default_state = "idle"
+	state = { name = "idle" }
+	state = { name = "jump_out" state_time = 6.0 looping = no
+		event = { time = 0.3 node = "effect_locator" particle = "wormhole_idle_particle" keep_particle = yes trigger_once = yes }
+	}
+	state = { name = "jump_in" state_time = 6.0 looping = no
+		event = { time = 0.3 node = "effect_locator" particle = "wormhole_idle_particle" keep_particle = yes trigger_once = yes }
+	}
+	scale = 8.0
+	game_data = {
+		uv_animation_speed = -0.05
+		uv_animation_direction = { 0.4 0.4 }
+		bloom_factor = 0.8
+	}
+}
+
+# Wormhole ships: glow while the wormhole opens (the StellarisFTL DLL replaces the hyperlane
+# windup entity of ships with a wormhole drive), flash at jump out / jump in (the station's
+# ftl_ship_effect; for jumps from an anchor the DLL replaces the anchor's warp entity).
+entity = {
+	name = "ftl_overhaul_wormhole_ship_effect_entity"
+
+	default_state = "wind_down"
+	state = { name = "wind_up"
+		start_event = { particle = "wormhole_idle_particle" keep_particle = yes trigger_once = yes }
+	}
+	state = { name = "wind_down"
+	}
+	state = { name = "jump_in" state_time = 1.0 looping = no
+		start_event = { particle = "wormhole_active_effect" }
+		event = { trigger_once = yes sound = { soundeffect = "ftl_wormhole_incoming_ship" } }
+	}
+	state = { name = "jump_out" state_time = 1.0 looping = no
+		start_event = { particle = "wormhole_active_effect" }
+		event = { trigger_once = yes sound = { soundeffect = "ftl_wormhole_close_ship" } }
+	}
+	scale = 1
+}

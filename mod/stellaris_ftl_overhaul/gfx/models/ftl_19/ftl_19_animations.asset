@@ -1,0 +1,17 @@
+# Stellaris FTL Overhaul: animations of the 1.9 wormhole rings (4.x declares animations in .asset
+# files; the files sit next to this one). They need the 1.9 mesh with its skeleton
+# (wormhole_rings.mesh here, texture by name = the vanilla wormhole_rings.dds; the 4.6.1 mesh
+# has no skeleton). Own file of the mod, the .anim /
+# .mesh / .dds here are Paradox assets of 1.9 (not in the repository).
+animation = {
+	name = "ftl_overhaul_wormhole_rings_idle_animation"
+	file = "wormhole_rings_idle.anim"
+}
+animation = {
+	name = "ftl_overhaul_wormhole_rings_open_animation"
+	file = "wormhole_rings_open.anim"
+}
+animation = {
+	name = "ftl_overhaul_wormhole_rings_close_animation"
+	file = "wormhole_rings_close.anim"
+}

@@ -1,0 +1,34 @@
+# Stellaris FTL Overhaul: creates the wormhole station ship and its bypass.
+# Scope: country (the owner). $LOCATION$ = a planet, star or fleet (evaluated in the country
+# scope), $DISTANCE$ = distance from it.
+# The ship gets its flag and bypass inside the fleet's own effect, after set_location
+# (last_created_ship after create_fleet is not this ship).
+ftl_create_wormhole_station = {
+	$LOCATION$ = { save_event_target_as = ftl_ws_location }
+	# the auto-generated station design with the best researched wormhole generator
+	refresh_auto_generated_ship_designs = yes
+	create_fleet = {
+		name = "NAME_FTL_Wormhole_Station"
+		effect = {
+			set_owner = prev
+			create_ship = {
+				name = "NAME_FTL_Wormhole_Station"
+				random_existing_design = ftl_wormhole_station
+			}
+			set_location = {
+				target = event_target:ftl_ws_location
+				distance = $DISTANCE$
+				angle = random
+			}
+			set_fleet_flag = ftl_wormhole_station
+			every_owned_ship = {
+				set_ship_flag = ftl_wormhole_station
+				# the bypass belongs to the ship (StellarisFTL DLL: create_bypass in ship scope)
+				create_bypass = {
+					owner = this
+					type = ftl_wormhole_station
+				}
+			}
+		}
+	}
+}

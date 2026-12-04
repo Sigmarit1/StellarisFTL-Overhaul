@@ -1,0 +1,86 @@
+# Stellaris FTL Overhaul: sprites (vanilla hyper relay textures for now).
+spriteTypes = {
+	# FTL magnet starbase building (the tech_ftl_inhibitor icon on 58x58, red and blue swapped)
+	# FTL inhibitor starbase building (the tech_ftl_inhibitor icon on 58x58)
+	spriteType = {
+		name = "GFX_ftl_inhibitor_building"
+		texturefile = "gfx/interface/icons/ftl_overhaul/ftl_inhibitor_building.dds"
+	}
+	spriteType = {
+		name = "GFX_ftl_magnet_building"
+		texturefile = "gfx/interface/icons/ftl_overhaul/ftl_magnet_building.dds"
+	}
+	# ship size icon of the wormhole station ship (gfx/ftl_ui_gen, made from vanilla station icons)
+	spriteType = {
+		name = "GFX_ftl_ship_size_wormhole_station"
+		texturefile = "gfx/ftl_ui/ship_size_wormhole_station.dds"
+	}
+	spriteType = {
+		name = "GFX_ftl_ship_size_wormhole_station_top"
+		texturefile = "gfx/ftl_ui_gen/ship_size_wormhole_station_top.dds"
+	}
+	spriteType = {
+		name = "GFX_ftl_ship_size_wormhole_station_top_damaged"
+		texturefile = "gfx/ftl_ui_gen/ship_size_wormhole_station_top_damaged.dds"
+	}
+	spriteType = {
+		name = "GFX_text_ftl_ship_size_wormhole_station"
+		texturefile = "gfx/ftl_ui/ship_size_wormhole_station.dds"
+	}
+	# wormhole range circles map filter: 3 frames (off / near the selected fleet / all), own art (tools/)
+	spriteType = {
+		name = "GFX_ftl_wormhole_circles"
+		texturefile = "gfx/ftl_ui/wormhole_circles.dds"
+		noOfFrames = 3
+	}
+	spriteType = {
+		name = "GFX_ftl_travel_method_01"
+		textureFile = "gfx/interface/frontend/travel_method_01.dds"
+	}
+	spriteType = {
+		name = "GFX_ftl_travel_method_02"
+		textureFile = "gfx/interface/frontend/travel_method_02.dds"
+	}
+	spriteType = {
+		name = "GFX_ftl_travel_method_03"
+		textureFile = "gfx/interface/frontend/travel_method_03.dds"
+	}
+	spriteType = {
+		name = "GFX_ftl_wormhole_station_outliner_icon"
+		textureFile = "gfx/interface/icons/megastructures/gateway.dds"
+	}
+	spriteType = {
+		name = "GFX_ftl_wormhole_station_build_icon"
+		textureFile = "gfx/interface/icons/technologies/tech_wormhole_generation_1.dds"
+	}
+	# biological / fauna warp and wormhole organs: I = vanilla space fauna drive, II / III / wormhole = own art
+	# (gfx/interface/icons/ship_parts/ftl_overhaul, by the user, derived from the vanilla fauna icon)
+	spriteType = {
+		name = "GFX_ship_part_ftl_bio_warp_drive_1"
+		textureFile = "gfx/interface/icons/ship_parts/space_fauna/ship_part_warp_drive_1.dds"
+	}
+	spriteType = {
+		name = "GFX_ship_part_ftl_bio_warp_drive_2"
+		textureFile = "gfx/interface/icons/ship_parts/ftl_overhaul/ship_part_bio_warp_drive_2.dds"
+	}
+	spriteType = {
+		name = "GFX_ship_part_ftl_bio_warp_drive_3"
+		textureFile = "gfx/interface/icons/ship_parts/ftl_overhaul/ship_part_bio_warp_drive_3.dds"
+	}
+	spriteType = {
+		name = "GFX_ship_part_ftl_fauna_warp_drive_1"
+		textureFile = "gfx/interface/icons/ship_parts/space_fauna/ship_part_warp_drive_1.dds"
+	}
+	spriteType = {
+		name = "GFX_ship_part_ftl_fauna_warp_drive_2"
+		textureFile = "gfx/interface/icons/ship_parts/ftl_overhaul/ship_part_bio_warp_drive_2.dds"
+	}
+	spriteType = {
+		name = "GFX_ship_part_ftl_fauna_warp_drive_3"
+		textureFile = "gfx/interface/icons/ship_parts/ftl_overhaul/ship_part_bio_warp_drive_3.dds"
+	}
+	spriteType = {
+		name = "GFX_ship_part_ftl_bio_wormhole_drive"
+		textureFile = "gfx/interface/icons/ship_parts/ftl_overhaul/ship_part_bio_wormhole_drive.dds"
+	}
+}

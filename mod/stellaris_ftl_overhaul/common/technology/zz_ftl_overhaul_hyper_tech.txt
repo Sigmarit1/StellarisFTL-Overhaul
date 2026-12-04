@@ -1,0 +1,58 @@
+# Stellaris FTL Overhaul: vanilla tech_hyper_drive_1 (4.6.1), overridden by key.
+# Changed: not a start technology of warp / wormhole empires (their start tech is
+# tech_warp_drive_1 / tech_wormhole_generation_1) and never offered to them as a research
+# option (only reverse engineering can give it). The rest of the hyper branch needs it.
+
+tech_hyper_drive_1 = {
+	cost = @tier0cost3
+	area = physics
+	tier = 0
+	category = { particles }
+	start_tech = yes
+
+	is_reverse_engineerable = no
+
+	prereqfor_desc = {
+		hide_prereq_for_desc = component
+		custom = {
+			title = "TECH_UNLOCK_HYPERDRIVE_1_TITLE"
+			desc = "TECH_UNLOCK_HYPERDRIVE_1_DESC"
+		}
+	}
+
+	technology_swap = {
+		name = tech_bio_hyper_drive_1
+		inherit_icon = no
+		inherit_effects = no
+		trigger = {
+			country_uses_bio_ships = yes
+		}
+		prereqfor_desc = {
+			custom = {
+				title = "TECH_UNLOCK_BIO_HYPERDRIVE_1_TITLE"
+				desc = "TECH_UNLOCK_BIO_HYPERDRIVE_1_DESC"
+			}
+		}
+		weight = {
+			factor = 5
+		}
+	}
+
+	weight_modifier = {
+		factor = 1000
+		# Stellaris FTL Overhaul: never offered to warp / wormhole empires (reverse engineering only)
+		modifier = {
+			factor = 0
+			OR = { has_country_flag = ftl_type_warp has_country_flag = ftl_type_wormhole }
+		}
+	}
+
+	ai_weight = {
+		weight = 10000
+	}
+
+	starting_potential = {
+		is_eager_explorer_empire = no
+		NOR = { has_country_flag = ftl_type_warp has_country_flag = ftl_type_wormhole }  # Stellaris FTL Overhaul
+	}
+}

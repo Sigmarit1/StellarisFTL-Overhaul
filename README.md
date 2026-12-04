@@ -1,0 +1,319 @@
+# Stellaris FTL Overhaul
+
+*Русский текст — ниже.*
+
+> **Unofficial fan mod.** Not affiliated with, endorsed or sponsored by Paradox Interactive.
+> Stellaris and Paradox Interactive are trademarks of Paradox Interactive AB. The mod is free and
+> made for non-commercial use, under Paradox's rules for user-generated content.
+
+A mod for **Stellaris 4.6.1** (Windows, 64-bit) that brings back the three FTL methods of the old
+game — **hyperspace, warp and wormholes** — with their own rules, as in Stellaris 1.9:
+
+- **Warp:** ships jump straight to any system within their drive's range (no hyperlanes needed),
+  with windup, flight through space and winddown.
+- **Wormholes:** immobile wormhole stations open wormholes to systems within their generator's
+  range; fleets travel between them.
+- **Hyperspace:** the usual hyperlanes.
+- Each empire picks its FTL method in the empire designer; the game setup screen chooses which
+  methods are allowed. FTL inhibitors and FTL magnets (the 1.9 subspace snare) catch warp and
+  wormhole jumps; the AI, sensors, sectors, borders and other hyperlane-based rules work by
+  distance for warp and wormhole empires.
+
+The mod has two parts, and both are required:
+
+1. **`version.dll`** — the code part (this repository's `src/`). It is loaded by the game from its
+   own folder and changes path finding, jumps and other game rules.
+2. **The script mod** `mod/stellaris_ftl_overhaul` — components, technologies, buildings, texts.
+
+## Installation
+
+1. Copy `version.dll` next to `stellaris.exe` (Steam: right click on Stellaris → Manage → Browse
+   local files).
+2. Copy the folder `stellaris_ftl_overhaul` into `Documents\Paradox Interactive\Stellaris\mod\`.
+3. Next to that folder create the file `stellaris_ftl_overhaul.mod` with the content of
+   `descriptor.mod` and one more line with the full path to the folder (forward slashes):
+   ```
+   path="C:/Users/<you>/Documents/Paradox Interactive/Stellaris/mod/stellaris_ftl_overhaul"
+   ```
+4. Enable the mod in the launcher's playset.
+
+**Removal:** delete `version.dll` from the game folder and disable the mod.
+
+The DLL only works with the game build it was made for: it checks the SHA-256 of `stellaris.exe`
+and installs nothing on an unknown build (the game then runs as without the DLL). Its log is
+`stellaris_ftl.log` in the game folder. In multiplayer every player needs the same DLL and mod.
+
+Optional: `stellaris_ftl.ini` in the mod folder sets the default FTL mode of a new game.
+
+## Building the DLL
+
+Visual Studio 2022 (MSVC x64) and CMake ≥ 3.20:
+
+```
+git submodule update --init
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+cmake --build build --config Release
+```
+
+Result: `build/Release/version.dll`. The C++ runtime is linked statically (no VC++ redistributable
+needed).
+
+## Script reference (for modders)
+
+The StellarisFTL DLL adds script keys of its own. Without the DLL the game does not know them.
+Full reference (flags, events, effects, triggers, localisation keys, changed vanilla files, DLL rule
+changes): [`docs/REFERENCE.md`](docs/REFERENCE.md) (English), [`docs/REFERENCE_ru.md`](docs/REFERENCE_ru.md) (Russian).
+
+### Component fields (`utility_component_template`)
+
+| field | values | meaning |
+|---|---|---|
+| `ftl_overhaul_type` | `warp` / `wormhole` / `wormhole_generator` | a warp drive / the drive of wormhole ships / the generator of a wormhole station. Without it a FTL component is a hyperdrive |
+| `ftl_overhaul_range` | number > 0 | warp drive: jump range in map units (default 50); generator: station range (no generator: `WORMHOLE_BASE_RANGE`) |
+| `ftl_overhaul_speed` | number > 0 | warp: flight speed multiplier |
+| `ftl_overhaul_windup` | number | warp: windup multiplier |
+| `ftl_overhaul_winddown` | number | warp: winddown multiplier |
+| `ftl_overhaul_inhibitor_radius` | number > 0 | FTL inhibitor component: catch radius (default `INHIBITOR_RADIUS`) |
+
+```
+utility_component_template = {
+	key = "WARP_DRIVE_2"
+	ftl = yes
+	ftl_overhaul_type = warp
+	ftl_overhaul_range = 70
+	ftl_overhaul_speed = 1.5
+	ftl_overhaul_windup = 0.75
+	ftl_overhaul_winddown = 0.75
+	...
+}
+```
+
+A bad value gives "Malformed token" in `error.log` (file and line).
+
+### Bypass types (`common/bypass`)
+
+New `connection_type` values:
+
+| value | meaning |
+|---|---|
+| `warp` | warp bypass: linked to bypasses of the same type; only warp fleets use it. Without `ftl_overhaul_range` links reach `WARP_MAX_JUMP_RANGE` and a jump is limited by the fleet's drive range |
+| `wormhole` | wormhole station bypass: linked to the warp anchors within the station's generator range; only wormhole fleets of the station's owner use it |
+
+Fields of a `connection_type = warp` bypass type:
+
+| field | values | default | meaning |
+|---|---|---|---|
+| `ftl_overhaul_range` | number > 0 | none | own range: links to the same type within it, jumps that far whatever the drive |
+| `ftl_overhaul_flight` | `yes` / `no` | `yes` | fly through space / instant transit |
+| `ftl_overhaul_speed` | number > 0 | 1.0 | x the fleet's warp speed while flying |
+| `ftl_overhaul_windup` | `script` / `distance` | `distance` | windup / winddown from `windup_time` / `winddown_time` of the type, or by distance (as anchors) |
+
+`create_bypass` also works in ambient object scope (warp anchors) and ship scope (wormhole
+stations; the bypass is deleted with the ship).
+
+Bypass types of the mod:
+- `ftl_warp_anchor` — a hidden warp anchor in every system (`connection_type = warp`). Star flag
+  `ftl_no_warp_anchor` forbids it in a system; created by the effect `ftl_create_warp_anchor`
+  (events `ftl_anchor.1` at game start, `ftl_anchor.2` yearly).
+- `ftl_wormhole_station` — the bypass of a wormhole station ship (`connection_type = wormhole`),
+  effect `ftl_create_wormhole_station = { LOCATION = <scope> DISTANCE = <number> }`.
+
+### Defines (`NFTLOverhaul`, `common/defines/ftl_overhaul_defines.txt`)
+
+Distances in map units (as the trigger `distance`).
+
+| key | default | meaning |
+|---|---|---|
+| `WARP_MAX_JUMP_RANGE` | 100 | longest warp jump at all; link radius of warp anchors |
+| `JUMP_UNITS_SECTORS` | 10 | straight distance counted as one jump: sector borders |
+| `JUMP_UNITS_OUTPOST_COST` | 10 | … outpost and claim cost |
+| `JUMP_UNITS_AI_THREAT` | 10 | … AI threat sorting |
+| `JUMP_UNITS_AI_CLAIMS` | 10 | … AI claim candidates |
+| `JUMP_UNITS_CLOSEST_SYSTEM` | 50 | … `closest_system` (`min_steps` / `max_steps`) |
+| `JUMP_UNITS_SCRIPT_DISTANCE` | 10 | … trigger `distance` (`max_jumps`), country paths |
+| `NEIGHBOR_DISTANCE` | 90 | countries are neighbours when one uses warp / wormholes and their systems are this close |
+| `WORMHOLE_MAX_RANGE` | 130 | largest wormhole station range |
+| `WORMHOLE_BASE_RANGE` | 65 | range of a station without a generator |
+| `WORMHOLE_BASE_CAPACITY` | 200 | capacity to open a wormhole: this + fleet size |
+| `WORMHOLE_FOREIGN_CAPACITY_MULT` | 1.3 | x into a system not owned by the fleet's owner |
+| `WORMHOLE_OPEN_RATE` | 1.3 | capacity a station gathers per micro update (10 per day) |
+| `WORMHOLE_STATION_QUEUE` | 1 | 1: one wormhole per station at a time; 0: no queue |
+| `WARP_SPEED_PERCENT` | 35 | warp flight speed, % of the hyperdrive speed |
+| `WARP_WINDUP_PER_UNIT` | 1 | windup, micro updates per map unit |
+| `WARP_WINDDOWN_PER_UNIT` | 8 | winddown, micro updates per map unit |
+| `INHIBITOR_RADIUS` | 50 | catch radius of inhibitors without `ftl_overhaul_inhibitor_radius` |
+
+The FTL magnet pull distance is the vanilla `NGameplay.FTL_MAGNET_DISTANCE`.
+
+### Modifiers
+
+Ship: `ship_warp_range_add`, `ship_warp_range_mult`, `ship_warp_speed_mult`, `ship_warp_windup_mult`,
+`ship_warp_winddown_mult`. Country: `country_wormhole_range_mult`, `country_wormhole_open_speed_mult`.
+
+### Numbers in texts
+
+`$FTLO_VAL_<COMPONENT_KEY>_RANGE$` (`_SPEED`, `_WINDUP`, `_WINDDOWN`, `_INHIBITOR_RADIUS`) and
+`$FTLO_VAL_DEFINE_<NAME>$` are filled in by the DLL with the real values; give each used key a
+fallback in your yml (`FTLO_VAL_...: "?"`).
+
+## Generated files
+
+Some files of the script mod are copies of vanilla game files with the mod's changes (starbase
+types, fallen empire designs, nomad waystation, a few fallen empire events / effects, the galaxy map
+bottom bar, the sensor range shader). After a game update run the scripts in `tools/` (Python 3,
+path to the game folder as the argument) to apply the changes to the new vanilla files.
+
+## License
+
+The code and the mod's own scripts: **GNU GPL v3** (see `LICENSE`). Game content inside the mod
+(vanilla files, icons and models of Stellaris, including those of version 1.9) belongs to Paradox
+Interactive and is used under its rules for user-made content; it is not covered by the GPL.
+[MinHook](https://github.com/TsudaKageyu/minhook) (submodule `third_party/minhook`) — BSD 2-Clause.
+
+---
+
+# Stellaris FTL Overhaul (по-русски)
+
+> **Неофициальный фанатский мод.** Не связан с Paradox Interactive, не одобрен и не спонсирован ею.
+> Stellaris и Paradox Interactive — товарные знаки Paradox Interactive AB. Мод бесплатный и сделан
+> для некоммерческого использования по правилам Paradox для пользовательского контента.
+
+Мод для **Stellaris 4.6.1** (Windows, 64 бит): возвращает три способа сверхсветового перемещения
+старой игры — **гипер, варп и червоточины** — со своими правилами, как в Stellaris 1.9:
+
+- **Варп:** корабли прыгают напрямую в любую систему в пределах дальности двигателя, без
+  гиперлиний: разгон, полёт через космос, торможение.
+- **Червоточины:** неподвижные станции червоточин открывают червоточины в системы в радиусе своего
+  генератора; флоты перемещаются между ними.
+- **Гипер:** обычные гиперлинии.
+- Способ FTL выбирается в конструкторе империи; на экране новой игры — какие способы разрешены.
+  Подавители FTL и FTL-магниты ловят варп- и червоточинные прыжки; ИИ, сенсоры, секторы, границы и
+  другие правила «по гиперлиниям» для варп- и червоточинных империй работают по расстоянию.
+
+У мода две части, нужны обе:
+
+1. **`version.dll`** — код (папка `src/`). Игра сама загружает её из своей папки; DLL меняет поиск
+   пути, прыжки и другие правила.
+2. **Скриптовый мод** `mod/stellaris_ftl_overhaul` — компоненты, технологии, здания, тексты.
+
+## Установка
+
+1. Положить `version.dll` рядом с `stellaris.exe` (Steam: Stellaris → Управление → Просмотреть
+   локальные файлы).
+2. Скопировать папку `stellaris_ftl_overhaul` в `Документы\Paradox Interactive\Stellaris\mod\`.
+3. Рядом с ней создать файл `stellaris_ftl_overhaul.mod` с содержимым `descriptor.mod` и ещё одной
+   строкой — полным путём к папке (прямые слэши):
+   ```
+   path="C:/Users/<имя>/Documents/Paradox Interactive/Stellaris/mod/stellaris_ftl_overhaul"
+   ```
+4. Включить мод в наборе модов лаунчера.
+
+**Удаление:** удалить `version.dll` из папки игры и выключить мод.
+
+DLL работает только с той сборкой игры, для которой сделана: она проверяет SHA-256 `stellaris.exe`
+и на незнакомой сборке ничего не меняет (игра идёт как без DLL). Лог — `stellaris_ftl.log` в папке
+игры. В сетевой игре у всех игроков должны быть одинаковые DLL и мод.
+
+Необязательно: `stellaris_ftl.ini` в папке мода задаёт режим FTL новой игры по умолчанию.
+
+## Сборка DLL
+
+Visual Studio 2022 (MSVC x64) и CMake ≥ 3.20 — команды выше, в разделе «Building the DLL».
+
+## Справочник для модостроителей
+
+DLL добавляет свои скриптовые ключи; без DLL игра их не знает. Полный справочник (флаги, события,
+эффекты, триггеры, ключи локализации, изменённые ванильные файлы, что меняет DLL) —
+[`docs/REFERENCE_ru.md`](docs/REFERENCE_ru.md).
+
+### Поля компонентов (`utility_component_template`)
+
+| поле | значения | смысл |
+|---|---|---|
+| `ftl_overhaul_type` | `warp` / `wormhole` / `wormhole_generator` | варп-двигатель / двигатель червоточинного корабля / генератор станции червоточин. Без поля FTL-компонент — гипердвигатель |
+| `ftl_overhaul_range` | число > 0 | варп: дальность прыжка, ед. карты (по умолчанию 50); генератор: радиус станции (без генератора — `WORMHOLE_BASE_RANGE`) |
+| `ftl_overhaul_speed` | число > 0 | варп: множитель скорости полёта |
+| `ftl_overhaul_windup` | число | варп: множитель разгона |
+| `ftl_overhaul_winddown` | число | варп: множитель торможения |
+| `ftl_overhaul_inhibitor_radius` | число > 0 | компонент-подавитель: радиус перехвата (по умолчанию `INHIBITOR_RADIUS`) |
+
+Неверное значение — «Malformed token» в `error.log` (с файлом и строкой).
+
+### Типы байпасов (`common/bypass`)
+
+Новые значения `connection_type`:
+
+| значение | смысл |
+|---|---|
+| `warp` | варп-байпас: связан с байпасами того же типа, пользуются только варп-флоты. Без `ftl_overhaul_range` связи до `WARP_MAX_JUMP_RANGE`, прыжок ограничен дальностью двигателя флота |
+| `wormhole` | байпас станции червоточин: связан с варп-якорями в радиусе генератора станции, пользуются только червоточинные флоты владельца |
+
+Поля типа байпаса с `connection_type = warp`:
+
+| поле | значения | по умолчанию | смысл |
+|---|---|---|---|
+| `ftl_overhaul_range` | число > 0 | нет | своя дальность: связи с тем же типом в этом радиусе, прыжок независимо от двигателя |
+| `ftl_overhaul_flight` | `yes` / `no` | `yes` | полёт через космос / мгновенный переход |
+| `ftl_overhaul_speed` | число > 0 | 1.0 | множитель к варп-скорости флота в полёте |
+| `ftl_overhaul_windup` | `script` / `distance` | `distance` | разгон и торможение из `windup_time` / `winddown_time` типа или по расстоянию (как у якорей) |
+
+`create_bypass` работает также у невидимых объектов (варп-якоря) и у кораблей (станции червоточин;
+байпас удаляется вместе с кораблём).
+
+Байпасы мода:
+- `ftl_warp_anchor` — невидимый варп-якорь в каждой системе (`connection_type = warp`). Звёздный
+  флаг `ftl_no_warp_anchor` запрещает его в системе; создаёт эффект `ftl_create_warp_anchor`
+  (события `ftl_anchor.1` в начале игры, `ftl_anchor.2` раз в год).
+- `ftl_wormhole_station` — байпас корабля-станции червоточин (`connection_type = wormhole`),
+  эффект `ftl_create_wormhole_station = { LOCATION = <область> DISTANCE = <число> }`.
+
+### Defines (`NFTLOverhaul`, `common/defines/ftl_overhaul_defines.txt`)
+
+Расстояния — в единицах карты (как у триггера `distance`).
+
+| ключ | по умолчанию | смысл |
+|---|---|---|
+| `WARP_MAX_JUMP_RANGE` | 100 | наибольший варп-прыжок вообще; радиус связей якорей |
+| `JUMP_UNITS_SECTORS` | 10 | расстояние по прямой, равное «одному прыжку»: границы секторов |
+| `JUMP_UNITS_OUTPOST_COST` | 10 | … цена аванпоста и претензий |
+| `JUMP_UNITS_AI_THREAT` | 10 | … сортировка угроз ИИ |
+| `JUMP_UNITS_AI_CLAIMS` | 10 | … кандидаты в претензии ИИ |
+| `JUMP_UNITS_CLOSEST_SYSTEM` | 50 | … `closest_system` (`min_steps` / `max_steps`) |
+| `JUMP_UNITS_SCRIPT_DISTANCE` | 10 | … триггер `distance` (`max_jumps`), пути стран |
+| `NEIGHBOR_DISTANCE` | 90 | страны — соседи, если одна из них варп/червоточинная и их системы ближе |
+| `WORMHOLE_MAX_RANGE` | 130 | наибольший радиус станции червоточин |
+| `WORMHOLE_BASE_RANGE` | 65 | радиус станции без генератора |
+| `WORMHOLE_BASE_CAPACITY` | 200 | ёмкость открытия червоточины: это + размер флота |
+| `WORMHOLE_FOREIGN_CAPACITY_MULT` | 1.3 | × в систему не своей страны |
+| `WORMHOLE_OPEN_RATE` | 1.3 | ёмкость, которую станция набирает за микрообновление (10 в день) |
+| `WORMHOLE_STATION_QUEUE` | 1 | 1 — одна червоточина на станцию за раз; 0 — без очереди |
+| `WARP_SPEED_PERCENT` | 35 | скорость варп-полёта, % от скорости гипера |
+| `WARP_WINDUP_PER_UNIT` | 1 | разгон, микрообновлений на единицу расстояния |
+| `WARP_WINDDOWN_PER_UNIT` | 8 | торможение, микрообновлений на единицу расстояния |
+| `INHIBITOR_RADIUS` | 50 | радиус подавителя без `ftl_overhaul_inhibitor_radius` |
+
+Расстояние притяжения FTL-магнита — ванильное `NGameplay.FTL_MAGNET_DISTANCE`.
+
+### Модификаторы
+
+Корабль: `ship_warp_range_add`, `ship_warp_range_mult`, `ship_warp_speed_mult`, `ship_warp_windup_mult`,
+`ship_warp_winddown_mult`. Страна: `country_wormhole_range_mult`, `country_wormhole_open_speed_mult`.
+
+### Числа в текстах
+
+`$FTLO_VAL_<КЛЮЧ_КОМПОНЕНТА>_RANGE$` (`_SPEED`, `_WINDUP`, `_WINDDOWN`, `_INHIBITOR_RADIUS`) и
+`$FTLO_VAL_DEFINE_<ИМЯ>$` DLL заменяет настоящими значениями; положите в свой yml запасное значение
+для каждого используемого ключа (`FTLO_VAL_...: "?"`).
+
+## Сгенерированные файлы
+
+Часть файлов мода — копии ванильных файлов игры с правками мода. После обновления игры запустите
+скрипты из `tools/` (Python 3, путь к папке игры — аргументом), чтобы наложить правки на новые
+ванильные файлы.
+
+## Лицензия
+
+Код и собственные скрипты мода — **GNU GPL v3** (`LICENSE`). Содержимое игры в моде (ванильные
+файлы, значки и модели Stellaris, в том числе версии 1.9) принадлежит Paradox Interactive и
+используется по её правилам для пользовательского контента; GPL на него не распространяется.
+MinHook (`third_party/minhook`) — BSD 2-Clause.

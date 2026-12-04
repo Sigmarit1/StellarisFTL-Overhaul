@@ -1,0 +1,10 @@
+# Stellaris FTL Overhaul: the wormhole generator of the wormhole station (a required component of the
+# station's auto-generated design; the game puts the best researched tier in and upgrades the
+# stations in place when a better tier is researched: ship size auto_upgrade = yes).
+component_set = {
+	key = "ftl_wormhole_generator"
+
+	required_component_set = yes
+	icon = "GFX_ship_part_wormhole"
+	icon_frame = 1
+}

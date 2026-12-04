@@ -1,0 +1,327 @@
+# Stellaris FTL Overhaul — modding reference
+
+Game version: **Stellaris 4.6.1**. The mod is a DLL (`version.dll` in the game folder) and the
+script mod `stellaris_ftl_overhaul`. Everything marked "DLL" below needs the DLL: the game does not
+know these keys and either ignores them or reports an error in `error.log`.
+
+Russian version: [`REFERENCE_ru.md`](REFERENCE_ru.md).
+
+Contents:
+1. FTL types and how the DLL recognises them
+2. Component fields `ftl_overhaul_*`
+3. Bypasses: `connection_type` and fields `ftl_overhaul_*`
+4. Bypass types of the mod: warp anchor and wormhole station
+5. Defines `NFTLOverhaul`
+6. Modifiers
+7. Flags, game setup settings, events, effects
+8. Scripted triggers of the mod
+9. Objects of the mod: components, buildings, technologies, ships
+10. Localisation: numbers `FTLO_VAL_*` and other keys
+11. Changed vanilla files and objects
+12. What the DLL changes in the game rules (without scripts)
+
+---
+
+## 1. FTL types
+
+- **Hyperspace** — vanilla hyperlanes.
+- **Warp** — a straight jump to a system within the drive's range: windup, flight through space,
+  winddown (as in 1.9).
+- **Wormholes** — the fleet jumps through a wormhole station of its own country: one end of every
+  jump is the station's system, the other a system within its generator's range.
+
+FTL type of a **ship** — its FTL component with the field `ftl_overhaul_type` (section 2); without
+it: hyperspace. FTL type of a **fleet** — its first ship; ships of different types cannot be mixed
+in a fleet (the DLL refuses ship transfers and fleet merges; tooltip line
+`SHIP_TRANSFER_DIFFERENT_FTL`). Range and speed of a warp fleet — of its weakest ship.
+
+FTL type of a **country** — a country flag (`ftl_type_hyperspace` / `ftl_type_warp` /
+`ftl_type_wormhole`, section 7) set by the DLL from the "FTL Method" tab of the empire designer.
+
+## 2. Component fields `ftl_overhaul_*` (DLL)
+
+Written directly into a `utility_component_template`. A bad value: "Malformed token" in
+`error.log` with file and line. Numbers may have a fraction (decimal point).
+
+| field | values | meaning |
+|---|---|---|
+| `ftl_overhaul_type` | `warp` / `wormhole` / `wormhole_generator` | `warp` — a warp drive; `wormhole` — the drive of wormhole ships ("Wormhole Stabiliser"); `wormhole_generator` — the generator of a wormhole station |
+| `ftl_overhaul_range` | number > 0 | warp drive: jump range in map units (default 50); generator: station range (no generator: `WORMHOLE_BASE_RANGE`) |
+| `ftl_overhaul_speed` | number > 0 | warp: flight speed multiplier (base: `WARP_SPEED_PERCENT` % of the hyperdrive speed) |
+| `ftl_overhaul_windup` | number | warp: windup multiplier (base: `WARP_WINDUP_PER_UNIT` micro updates per map unit) |
+| `ftl_overhaul_winddown` | number | warp: winddown multiplier (base: `WARP_WINDDOWN_PER_UNIT`) |
+| `ftl_overhaul_inhibitor_radius` | number > 0 | FTL inhibitor component: catch radius of warp and wormhole jumps (default `INHIBITOR_RADIUS`) |
+
+Example (warp drive II of the mod):
+```
+utility_component_template = {
+	key = "WARP_DRIVE_2"
+	...
+	ftl = yes
+	ftl_overhaul_type = warp
+	ftl_overhaul_range = 70
+	ftl_overhaul_speed = 1.5
+	ftl_overhaul_windup = 0.75
+	ftl_overhaul_winddown = 0.75
+}
+```
+
+Warp range of a ship = (`ftl_overhaul_range` + `ship_warp_range_add`) x
+(1 + `ship_warp_range_mult`), at most `WARP_MAX_JUMP_RANGE`. Station range = generator
+`ftl_overhaul_range` x (1 + `country_wormhole_range_mult`), at most `WORMHOLE_MAX_RANGE`.
+
+A new component with these fields works at once: the DLL reads the fields while the scripts load,
+and the keys `FTLO_VAL_<KEY>_*` for its tooltip exist automatically (section 10).
+
+## 3. Bypasses: `connection_type` and fields `ftl_overhaul_*` (DLL)
+
+### `connection_type`
+Vanilla values work as usual. The DLL adds two:
+
+| value | meaning |
+|---|---|
+| `connection_type = warp` | warp bypass: linked to bypasses of the **same type**; only warp fleets use it. Without `ftl_overhaul_range`: links up to `WARP_MAX_JUMP_RANGE`, a jump limited by the fleet's drive range (as warp anchors) |
+| `connection_type = wormhole` | wormhole station bypass: linked to the warp anchors of the systems within the station's generator range; only wormhole fleets of the station's owner use it |
+
+Without the DLL the game turns the unknown word into "no connections": the bypass does nothing.
+
+### Fields of a warp bypass type
+Written into the bypass type (`common/bypass`) with `connection_type = warp`:
+
+| field | values | default | meaning |
+|---|---|---|---|
+| `ftl_overhaul_range` | number > 0 | none | own range: links to bypasses of the same type within it, jumps to any of them whatever the fleet's drive |
+| `ftl_overhaul_flight` | `yes` / `no` | `yes` | `yes` — the fleet flies through space; `no` — instant, as vanilla bypasses |
+| `ftl_overhaul_speed` | number > 0 | 1.0 | x the fleet's warp speed while flying |
+| `ftl_overhaul_windup` | `script` / `distance` | `distance` | `script` — windup / winddown from `windup_time` / `winddown_time` of the type; `distance` — by distance, as anchors |
+
+Example (warp cannon of the planned extension):
+```
+ftl_warp_cannon = {
+	connection_type = warp
+	ftl_overhaul_range = 150
+	ftl_overhaul_flight = yes
+	ftl_overhaul_speed = 1.0
+	ftl_overhaul_windup = script
+	windup_time = 10
+	winddown_time = 10
+	...
+}
+```
+
+### Where bypasses can be created
+Vanilla `create_bypass` works only in megastructure scope. The DLL also allows it:
+- in **ambient object** scope — warp anchors; the DLL moves the anchor to the system's outer edge;
+- in **ship** scope — the bypass of a wormhole station; it is deleted with the ship.
+
+## 4. Bypass types of the mod
+
+### `ftl_warp_anchor` — warp anchor
+- One per system, invisible (the DLL hides its map icons).
+- Created by the effect `ftl_create_warp_anchor` (system scope): the invisible ambient object
+  `ftl_warp_anchor_object` with the flag `ftl_warp_anchor` and the bypass.
+- Placed by the event `ftl_anchor.1` at game start and `ftl_anchor.2` yearly (systems created
+  later, old saves). Console: `event ftl_anchor.2`.
+- **No anchor in a system:** star flag `ftl_no_warp_anchor` (e.g. in a solar system initializer). A
+  system with an anchor gets the star flag `ftl_has_warp_anchor`.
+- Links only inside one hyperlane "island": pockets behind special bypasses (L-cluster, Shroud
+  tunnels etc.) cannot be reached by warp.
+
+### `ftl_wormhole_station` — wormhole station
+- Built as the megastructure `ftl_wormhole_station` (construction site); the event
+  `ftl_wormhole.1` (`on_megastructure_built`) replaces it with the station ship.
+- The effect `ftl_create_wormhole_station = { LOCATION = <planet/star/fleet> DISTANCE = <number> }`
+  (scope: the owner country) creates the ship with the fleet and ship flag `ftl_wormhole_station`
+  and its bypass.
+- The ship is immobile (ship size `ftl_wormhole_station`); the generator is a required component of
+  the set `ftl_wormhole_generator` (the auto design takes the best researched one and upgrades it).
+- Opening time of a wormhole (capacity, as in 1.9) and the station queue: `WORMHOLE_*` defines.
+
+## 5. Defines `NFTLOverhaul` (DLL)
+
+File `common/defines/ftl_overhaul_defines.txt`; another mod can override the values with its own
+defines file. All distances in map units (as the trigger `distance`).
+
+| key | default | meaning |
+|---|---|---|
+| `WARP_MAX_JUMP_RANGE` | 100 | longest warp jump at all; link radius of warp anchors |
+| `JUMP_UNITS_SECTORS` | 10 | straight distance counted as "one jump": sector borders |
+| `JUMP_UNITS_OUTPOST_COST` | 10 | … outpost and claim cost |
+| `JUMP_UNITS_AI_THREAT` | 10 | … AI threat sorting |
+| `JUMP_UNITS_AI_CLAIMS` | 10 | … AI claim candidates |
+| `JUMP_UNITS_CLOSEST_SYSTEM` | 50 | … `closest_system` (`min_steps` / `max_steps`) |
+| `JUMP_UNITS_SCRIPT_DISTANCE` | 10 | … trigger `distance` (`max_jumps`), country paths |
+| `NEIGHBOR_DISTANCE` | 90 | countries are neighbours when one uses warp / wormholes and their systems are this close |
+| `WORMHOLE_MAX_RANGE` | 130 | largest wormhole station range |
+| `WORMHOLE_BASE_RANGE` | 65 | range of a station without a generator |
+| `WORMHOLE_BASE_CAPACITY` | 200 | capacity to open a wormhole: 200 + fleet size |
+| `WORMHOLE_FOREIGN_CAPACITY_MULT` | 1.3 | x into a system not owned by the fleet's owner |
+| `WORMHOLE_OPEN_RATE` | 1.3 | capacity a station gathers per micro update |
+| `WORMHOLE_STATION_QUEUE` | 1 | 1 — one wormhole per station at a time, 0 — no queue |
+| `WARP_SPEED_PERCENT` | 35 | warp flight speed, % of the hyperdrive speed |
+| `WARP_WINDUP_PER_UNIT` | 1 | windup, micro updates per map unit of the jump |
+| `WARP_WINDDOWN_PER_UNIT` | 8 | winddown, micro updates per map unit of the jump |
+| `INHIBITOR_RADIUS` | 50 | catch radius of inhibitors without `ftl_overhaul_inhibitor_radius` |
+
+FTL magnet pull distance: the vanilla `NGameplay.FTL_MAGNET_DISTANCE`. A micro update is 1/10 day.
+
+## 6. Modifiers (DLL)
+
+The game does nothing with them by itself; the DLL reads them.
+
+| modifier | scope | meaning |
+|---|---|---|
+| `ship_warp_range_add` | ship | + warp jump range |
+| `ship_warp_range_mult` | ship | x (1 + value) warp jump range |
+| `ship_warp_speed_mult` | ship | x warp flight speed |
+| `ship_warp_windup_mult` | ship | x windup |
+| `ship_warp_winddown_mult` | ship | x winddown |
+| `country_wormhole_range_mult` | country | x wormhole station range |
+| `country_wormhole_open_speed_mult` | country | x wormhole opening speed |
+
+Hyperdrive and jump drive technologies do not affect warp.
+
+## 7. Flags, game setup settings, events, effects
+
+**Country flags** (set by the DLL when a country is created): `ftl_type_hyperspace`,
+`ftl_type_warp`, `ftl_type_wormhole`. Easier to check with the triggers `ftl_uses_hyperspace` /
+`ftl_uses_warp` / `ftl_uses_wormhole`.
+
+**New game settings** (the DLL adds them to the galaxy setup screen):
+- `check_galaxy_setup_value = { setting = ftl_mode value = N }` — 0 all methods, 1 hyperspace
+  (default), 2 warp, 3 wormholes, 4 warp and hyperspace;
+- `check_galaxy_setup_value = { setting = ftl_reverse_eng value = 1 }` — "FTL reverse engineering"
+  (only with the modes 0 and 4).
+
+The event `ftl_mode.1` (`on_game_start`) copies the mode into global flags: `ftl_mode_all`,
+`ftl_mode_hyper`, `ftl_mode_warp`, `ftl_mode_wormhole`, `ftl_mode_warp_hyper`,
+`ftl_reverse_engineering`. Default mode of a new game: `stellaris_ftl.ini` in the mod folder.
+
+**Star flags:** `ftl_no_warp_anchor` (no anchor), `ftl_has_warp_anchor` (has one).
+**Fleet and ship flag:** `ftl_wormhole_station`. **Ambient object flag:** `ftl_warp_anchor`.
+
+**Events:** `ftl_mode.1`, `ftl_anchor.1`, `ftl_anchor.2`, `ftl_wormhole.1` (all hidden).
+**Effects:** `ftl_create_warp_anchor`, `ftl_create_wormhole_station`.
+**Script value:** `ftl_ai_wormhole_station_limit` — how many wormhole stations the AI wants in peace.
+
+**Ship size key (DLL):** `ftl_class_icon = no` — a fleet whose first ship has this size shows no
+class icon next to the system name on the galaxy map (the wormhole station).
+
+**Message types:** `FTL_INHIBITOR_PULL` (a jump caught by an inhibitor), `FTL_MAGNET_PULL` (a fleet
+pulled by an FTL magnet).
+
+## 8. Scripted triggers of the mod
+
+| trigger | scope | parameters | true when |
+|---|---|---|---|
+| `ftl_uses_hyperspace` / `_warp` / `_wormhole` | country | — | the country uses this FTL type |
+| `ftl_waystations_by_distance` | country | — | the country uses warp or wormholes |
+| `ftl_own_wormhole_reaches` | system | `COUNTRY` | one of the country's wormhole stations reaches the system |
+| `ftl_ai_war_target_system` | system | `COUNTRY` | a war target of the country: an enemy capital or a system the country claims |
+| `ftl_waystation_within_reach` | system | `COUNTRY`, `MIN` | nomad waystations: `MIN` own waystations within the warp range / the range of one wormhole station |
+| `ftl_starbase_is_armed` | starbase | — | the starbase has a weapon module |
+| `ftl_fortress_threat_by_distance` | starbase | — | a not friendly regular empire within 100 units, and the owner or it uses warp / wormholes |
+| `ftl_borders_by_distance` | country | `COUNTRY` | the countries border each other by distance (one of them warp / wormholes; `is_neighbor_of`) |
+| `ftl_system_near_country_by_distance` | system | `COUNTRY` | the country owns a system within 90 units (the country or this system's owner uses warp / wormholes) |
+| `ftl_frontier_by_distance` | system | `COUNTRY` | the country uses warp / wormholes, and a not friendly regular empire is within 100 units |
+
+## 9. Objects of the mod
+
+**Components:**
+- `WARP_DRIVE_1/2/3`, `BIO_WARP_DRIVE_1/2/3`, `FAUNA_WARP_DRIVE_1/2/3` — warp drives (50/70/90 units,
+  speed x1/1.5/2, windup and winddown x1/0.75/0.5);
+- `WORMHOLE_DRIVE`, `BIO_WORMHOLE_DRIVE` — "Wormhole Stabiliser";
+- `FTL_WORMHOLE_GENERATOR_0..3` — station generators (65/65/97/130 units), set
+  `ftl_wormhole_generator`;
+- `FTL_INHIBITOR_STATION` — inhibitor of the starbase building; `FTL_INHIBITOR_FALLEN` — inhibitor of
+  fallen empires; `STARBASE_AURA_FTL_MAGNET` — FTL magnet.
+
+**Starbase buildings:** `ftl_inhibitor_building` (the empty slot reads "Inhibitor Slot"),
+`ftl_magnet_building`.
+
+**Technologies:** `tech_warp_drive_1/2/3`, `tech_wormhole_generation_1/2/3`, `tech_ftl_magnet`
+(after `tech_ftl_inhibitor`). Start technology of a warp empire: `tech_warp_drive_1`; of a wormhole
+empire: `tech_wormhole_generation_1`.
+
+**Other:** ship size and section `ftl_wormhole_station`, megastructure `ftl_wormhole_station`,
+ambient object `ftl_warp_anchor_object`, the "FTL Method" tab (`interface/ftl_ship_ftl_editor.gui`).
+
+## 10. Localisation
+
+### Numbers from the settings: `FTLO_VAL_*` (DLL)
+Any text can reference `$FTLO_VAL_...$`; the DLL puts in the real value from the component fields
+and defines (updated when they change):
+
+| key | value |
+|---|---|
+| `FTLO_VAL_<COMPONENT_KEY>_RANGE` | `ftl_overhaul_range` of the component |
+| `FTLO_VAL_<COMPONENT_KEY>_SPEED` / `_WINDUP` / `_WINDDOWN` | warp drive fields |
+| `FTLO_VAL_<COMPONENT_KEY>_INHIBITOR_RADIUS` | inhibitor radius |
+| `FTLO_VAL_DEFINE_<NAME>` | any value of section 5 (and `FTL_MAGNET_DISTANCE`) |
+
+Example: `Jump range: §Y$FTLO_VAL_WARP_DRIVE_2_RANGE$§! units`
+Give every used key a fallback in your yml (`FTLO_VAL_...: "?"`) — shown when the DLL is missing.
+
+### Refusal texts (DLL)
+- `FTL_NO_PATH_WARP`, `FTL_NO_PATH_WORMHOLE` — instead of the vanilla `FLEET_NO_PATH` ("no route")
+  for warp and wormhole fleets (system tooltip on the map, move order check);
+- `SHIP_TRANSFER_DIFFERENT_FTL` (vanilla key) — in the tooltip of a ship transfer / fleet merge with
+  different FTL types.
+
+## 11. Changed vanilla files and objects
+
+**Files replaced as a whole** (same name as the vanilla file):
+
+| file | change |
+|---|---|
+| `common/component_templates/00_utilities_drives.txt` | warp drives and the Wormhole Stabiliser added; `BIO_DRIVE` not available to warp / wormhole countries; the AI keeps its own FTL type |
+| `common/ship_sizes/00_ship_sizes.txt`, `29_nomads_dlc_ships.txt` | hulls that need an FTL technology also accept the warp / wormhole start technologies |
+| `common/starbase_types/00_starbase_types.txt` * | AI: inhibitor and magnet in fortresses (weights 2.0 / 1.5), inhibitor on armed starbases (0.5); type "fortress" also for threats by distance |
+| `common/global_ship_designs/fallen_empire_ship_designs.txt` * | fallen empires get the working inhibitor `FTL_INHIBITOR_FALLEN` |
+| `common/megastructures/30_nomad_waystation.txt` * | nomad waystations: by distance for warp / wormholes |
+| `common/opinion_modifiers/01_personality_opinions.txt` * | `opinion_encroaching_borders`: also borders by distance |
+| `common/scripted_effects/fallen_empire_scripted_effects.txt` * | `fallen_empire_cleanse_border_worlds_effect`: also border worlds by distance |
+| `events/fallen_empire_events.txt` * | `fallen_empires.3` (demand to leave the border), `fallen_empires.10` (contact): also borders by distance |
+| `common/decisions/14_infernal_decisions.txt` * | AI weight of the Starfire Cannon: also frontier systems by distance |
+| `common/megastructures/19_deep_space_citadel.txt` * | AI weight of the Deep Space Citadel: the same |
+| `interface/customize_species.gui` | the "FTL Method" tab of the empire designer |
+| `interface/main_bottom.gui` * | map filter button "wormhole station ranges" |
+| `gfx/FX/sensor_range.shader` * | third range circle colour (red: inhibitor radii) |
+
+\* — made by the scripts `tools/make_*.py` from the vanilla files; run them again after a game
+update.
+
+**Objects overridden by key:**
+- `tech_hyper_drive_1` — not a start technology of warp / wormhole countries and not offered to
+  them (only reverse engineering gives it);
+- `tech_ftl_inhibitor` — no prerequisite `tech_hyper_drive_1`; unlocks the inhibitor building;
+- `BIO_HYPER_DRIVE_1/2/3` — the AI of warp / wormhole countries does not use them;
+- `STARBASE_AURA_FTL_INHIBITOR` — left empty (the inhibitor is a building now);
+- `has_neighboring_waystation`, `nomad_new_low_value_wayline_site` — neighbouring nomad
+  waystations by distance for warp / wormholes;
+- localisation `replace/`: the empty inhibitor slot.
+
+## 12. What the DLL changes in the game rules
+
+For **warp and wormhole** countries and fleets (hyperspace stays vanilla):
+- path finding, jumps, travel time, windup and winddown; warp flight through space;
+- path cache (FTL type, warp range, wormhole stations in the key);
+- sensors spread by distance, not along hyperlanes;
+- sectors, outpost and claim cost, country paths, triggers `distance` (`max_jumps`) and
+  `closest_system` — by distance (`JUMP_UNITS_*`);
+- country neighbours (`is_neighbor_of`, `any_neighbor_country`, `neighbor_to_system`) — by
+  `NEIGHBOR_DISTANCE`;
+- AI: claims, vulnerable planets, hostile fleets nearby, fleet target search, conquest path,
+  interior and border systems, enemy wormhole stations as targets;
+- nomad waystations link by distance; their lines are drawn without the hyperlane view too;
+- hyperlanes are hidden on the map while the player has no `tech_hyper_drive_1`.
+
+For **everybody**:
+- FTL inhibitors catch warp and wormhole jumps at the start of the jump (the fleet stays at the exit
+  point, orders are cancelled, a message is sent) unless the target is the inhibitor's system;
+- an FTL magnet pulls fleets jumping into its system;
+- no fleets with mixed FTL types;
+- tooltips with numbers (`FTLO_VAL_*`) and refusal reasons.
+
+The DLL only works with the game build it was made for (SHA-256 of `stellaris.exe`); on an
+unknown build it changes nothing. Log: `stellaris_ftl.log` in the game folder.

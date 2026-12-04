@@ -1,0 +1,31 @@
+# Stellaris FTL Overhaul: FTL magnet (the 1.9 subspace snare), equipped by the starbase building
+# ftl_magnet_building. ftl_magnet = yes puts the station in the system's ftl_magnet_presence list:
+# a hostile fleet arriving in the system by any FTL comes out 50 units from the station, its orders
+# are cancelled and its owner gets a message (StellarisFTL DLL; vanilla only places hyperlane
+# arrivals). The aura is the 1.9 one: windup x5, speed -50%, emergency FTL waits twice as long.
+utility_component_template = {
+	key = "STARBASE_AURA_FTL_MAGNET"
+	size = medium
+	icon = "GFX_ship_part_aura_snare"
+	icon_frame = 1
+	power = 0
+
+	ftl_magnet = yes
+
+	hostile_aura = {
+		name = "aura_starbase_ftl_magnet"
+		system_wide = yes
+
+		stack_info = {
+			id = hostile_ftl_magnet_aura
+			priority = 10
+		}
+
+		modifier = {
+			ship_windup_mult = 4
+			ship_warp_windup_mult = 4
+			ship_speed_mult = -0.5
+			ship_emergency_ftl_min_days_mult = 1
+		}
+	}
+}

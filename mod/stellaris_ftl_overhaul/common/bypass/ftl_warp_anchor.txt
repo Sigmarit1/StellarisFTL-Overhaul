@@ -1,0 +1,29 @@
+# StellarisFTL: hidden warp anchor (bypass of the invisible ambient object ftl_warp_anchor_object),
+# one per star system (except systems with the
+# star flag ftl_no_warp_anchor). Warp ships jump from anchor to anchor.
+# connection_type = warp is read by the StellarisFTL DLL: anchors are linked only
+# within the largest warp drive range. Without the DLL the game turns the unknown
+# word into "no connections" and the anchors do nothing.
+
+ftl_warp_anchor = {
+	name = ftl_warp_anchor_BYPASS
+	extends_sensors = no	# sensors do not spread through FTL Overhaul links
+	is_pathfind = yes
+	uses_action = no
+	requires_exploration = no
+	always_active = yes
+	windup_time = 0		# computed by the DLL from the distance (1.9 formula)
+	winddown_time = 0	# computed by the DLL from the distance
+	ftl_multiplier = 0
+	icon_frame = 25
+	remember_instances = no
+	connection_type = warp
+	animation_time = 1
+	# jump in / jump out on the ships: the 1.9 warp entity (ftl_in/out particles, warp sounds);
+	# wind up / wind down: the StellarisFTL DLL replaces the hyperlane windup entity by it.
+	ftl_ship_effect = "ftl_overhaul_warp_ship_effect_entity"
+
+	country_can_use = {
+		always = yes
+	}
+}

@@ -1,0 +1,9 @@
+build/
+build_*/
+out/
+.vs/
+*.dll
+*.pdb
+*.log
+# mod icon (not part of the repository)
+mod/stellaris_ftl_overhaul/thumbnail.png

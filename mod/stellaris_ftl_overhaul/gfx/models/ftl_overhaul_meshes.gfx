@@ -1,0 +1,17 @@
+# Stellaris FTL Overhaul: wormhole rings (1.9). Mesh, texture and animations are the 1.9 files
+# in gfx/models/ftl_19 (the 4.6.1 mesh has no skeleton, so it cannot be animated); the
+# animations are declared in gfx/models/ftl_19/ftl_19_animations.asset.
+objectTypes = {
+	pdxmesh = {
+		name = "ftl_overhaul_wormhole_rings_mesh"
+		file = "gfx/models/ftl_19/wormhole_rings.mesh"
+		animation = { id = "idle"	type = "ftl_overhaul_wormhole_rings_idle_animation" }
+		animation = { id = "open"	type = "ftl_overhaul_wormhole_rings_open_animation" }
+		animation = { id = "close"	type = "ftl_overhaul_wormhole_rings_close_animation" }
+		scale = 1
+		cull_distance = 99999999.0
+		meshsettings = {
+			shader = PdxMeshAlphaAdditiveAnimateUVNoDissolve
+		}
+	}
+}

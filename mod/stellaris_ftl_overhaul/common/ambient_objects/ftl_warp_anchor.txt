@@ -1,0 +1,7 @@
+# StellarisFTL: invisible holder of a warp anchor bypass.
+ambient_object = {
+	name = "ftl_warp_anchor_object"
+	entity = "invisible_turret_entity"
+	selectable = no
+	show_name = no
+}

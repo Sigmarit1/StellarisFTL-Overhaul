@@ -1,0 +1,149 @@
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+// FTL types of ships/fleets and bypass types (decisions: the author's research notes).
+namespace ftl::types {
+
+enum class Ftl : std::uint8_t {
+    kHyper = 0,  // vanilla: hyperlanes + all vanilla bypasses
+    kWarp = 1,   // warp nodes in range + vanilla bypasses except hyper relays
+    kWormhole = 2,  // 1.9 wormholes: anchor -> anchor jumps with an own wormhole station at
+                    // one end (in range), + vanilla bypasses except hyper relays
+};
+
+const char* Name(Ftl t);
+
+// Game fixed point: 1 galaxy map unit = 100000.
+constexpr std::int64_t kFixedOne = 100000;
+
+// Warp base values (1.9 WARP_INTERSTELLAR_TRAVEL_SPEED 0.35 of the hyperdrive speed, WARP_WINDUP 1.0 /
+// WARP_WINDDOWN 8.0 micro updates per map unit): defines NFTLOverhaul WARP_SPEED_PERCENT,
+// WARP_WINDUP_PER_UNIT, WARP_WINDDOWN_PER_UNIT (ModDefine below).
+
+struct ShipFtlInfo {
+    Ftl type = Ftl::kHyper;
+    std::int64_t warp_range = 0;  // fixed point, 0 if not warp
+    std::uint8_t drive = 0;       // 1 + index in our drive table, 0 = vanilla drive
+    // Warp only (fixed point), with the ship's ship_warp_* modifiers applied:
+    std::int64_t warp_speed = 0;  // per micro update
+    std::int64_t windup_k = 0;    // windup ticks per map unit
+    std::int64_t winddown_k = 0;  // winddown ticks per map unit
+    std::uint8_t range_class = 0; // warp: path cache class of the drive's range (1..6)
+};
+
+// Ship FTL type from the keys of its required components (the FTL drive); for warp
+// ships also range/speed/windup/winddown from the drive and the ship_warp_*
+// modifiers. Unknown/unreadable ships count as kHyper (vanilla behaviour).
+ShipFtlInfo ShipFtl(std::uintptr_t ship);
+// Type only (no modifier reads).
+Ftl ShipFtlType(std::uintptr_t ship);
+
+struct FleetFtlInfo {
+    bool ok = false;              // fleet has at least one readable ship
+    Ftl type = Ftl::kHyper;       // type of the first ship (mixing is forbidden)
+    std::int64_t warp_range = 0;  // smallest warp range among the fleet's warp ships
+    std::uint8_t cache_class = 0; // 0 hyper; warp: 1 + index of the drive giving warp_range
+    std::int64_t warp_speed = 0;  // slowest warp ship
+    std::int64_t windup_k = 0;    // slowest windup among the warp ships
+    std::int64_t winddown_k = 0;  // slowest winddown among the warp ships
+};
+FleetFtlInfo FleetFtl(std::uintptr_t fleet);
+
+enum class BypassClass : std::uint8_t {
+    kVanilla = 0,     // gateways, wormholes, L-gates, catapult, ...
+    kWarpNode = 1,    // our warp node types (warp fleets only)
+    kHyperRelay = 2,  // connection_type = hyper_relay (hyperdrive fleets only)
+    kWarpOwnRange = 3,  // a warp bypass type with its own ftl_overhaul_range: linked to the bypasses of
+                        // its type within that range; jumps that far whatever the fleet's drive
+    kWormholeStation = 4,  // connection_type = wormhole: marks its system as a wormhole
+                           // station; no connections of its own (the anchors are used)
+    kWormholeGateLink = 5,  // ftl_wormhole_gate_link: wormhole of a linked gate pair (vanilla
+                            // one_to_one link), wormhole fleets only
+};
+
+// Our warp bypass classes (anchors / nodes and own-range types). Whether a fleet flies through space
+// over one: WarpFlies(type) (ftl_overhaul_flight).
+inline bool IsWarpFlight(BypassClass c) {
+    return c == BypassClass::kWarpNode || c == BypassClass::kWarpOwnRange;
+}
+const char* Name(BypassClass c);
+
+// Class of a bypass type object (bypass + 0x50).
+BypassClass ClassifyBypassType(std::uintptr_t bypass_type);
+
+// Our connection_type values (set by the DLL's bypass type parser hook; the game
+// itself maps unknown words to 5 = "no connections").
+constexpr int kConnectionWarp = 6;      // connection_type = warp
+constexpr int kConnectionWormhole = 7;  // connection_type = wormhole (wormhole stations)
+
+
+// Largest warp range any fleet can have (fixed point): the reach of the anchor
+// connections. = the largest range cap (range_max) of our drives, a constant, so the
+// connection lists are the same on every machine.
+// Mod defines (common/defines/ftl_overhaul_defines.txt, namespace NFTLOverhaul; read by the DLL at
+// the end of the game's defines loading). Values in galaxy map units.
+enum class ModDefine : int {
+    kWarpMaxJumpRange = 0,     // WARP_MAX_JUMP_RANGE: the longest warp jump (anchor link radius)
+    kJumpUnitsSectors,         // JUMP_UNITS_SECTORS: one "jump" for sector membership
+    kJumpUnitsOutpostCost,     // JUMP_UNITS_OUTPOST_COST: outpost / claim cost
+    kJumpUnitsAiThreat,        // JUMP_UNITS_AI_THREAT: AI threat sort
+    kJumpUnitsAiClaims,        // JUMP_UNITS_AI_CLAIMS: AI claim candidates
+    kJumpUnitsClosestSystem,   // JUMP_UNITS_CLOSEST_SYSTEM: script closest_system steps
+    kJumpUnitsScriptDistance,  // JUMP_UNITS_SCRIPT_DISTANCE: country paths (script distance, ...)
+    kWormholeMaxRange,         // WORMHOLE_MAX_RANGE: the longest wormhole (station link radius, range cap)
+    kWormholeBaseRange,        // WORMHOLE_BASE_RANGE: range of a station without a generator component
+    kWarpSpeedPercent,         // WARP_SPEED_PERCENT: warp flight speed, % of the hyperdrive speed
+    kWarpWindupPerUnit,        // WARP_WINDUP_PER_UNIT: windup micro updates per map unit
+    kWarpWinddownPerUnit,      // WARP_WINDDOWN_PER_UNIT: winddown micro updates per map unit
+    kWormholeBaseCapacity,     // WORMHOLE_BASE_CAPACITY: capacity to open a wormhole (+ fleet size)
+    kWormholeForeignMult,      // WORMHOLE_FOREIGN_CAPACITY_MULT: x capacity into a system not owned
+    kWormholeOpenRate,         // WORMHOLE_OPEN_RATE: capacity a station adds per micro update
+    kWormholeStationQueue,     // WORMHOLE_STATION_QUEUE: 1 = one wormhole per station at a time, 0 = none
+    kInhibitorRadius,          // INHIBITOR_RADIUS: warp / wormhole jumps this close to a hostile inhibitor are caught
+    kMagnetDistance,           // vanilla NGameplay.FTL_MAGNET_DISTANCE: pulled fleets come out this far from the magnet
+    kNeighborDistance,         // NEIGHBOR_DISTANCE: countries are neighbours within this distance (warp / wormhole)
+    kCount
+};
+const char* ModDefineKey(ModDefine d);
+// value in map units x kFixedOne (fixed point)
+std::int64_t ModDefineFixed(ModDefine d);
+// key = one of the names above; false if unknown or the value is not positive
+bool SetModDefine(const char* key, double units);
+
+// Script fields of component templates / bypass types (ftl_overhaul_* keys), set by the DLL's
+// parser hooks while the game loads its database.
+enum class FieldResult { kNotOurs, kOk, kBadValue, kUnknownKey };
+FieldResult SetComponentField(std::uintptr_t tmpl, const char* key, const char* value);
+FieldResult SetBypassField(std::uintptr_t type, const char* key, const char* value);
+// Script fields of a warp bypass type (defaults: no own range, flight, speed x1, windup by distance):
+std::int64_t BypassOwnRange(std::uintptr_t type);    // ftl_overhaul_range (fixed point), -1 if not set
+bool BypassFlight(std::uintptr_t type);              // ftl_overhaul_flight: fly through space (else instant)
+std::int64_t BypassSpeedMult(std::uintptr_t type);   // ftl_overhaul_speed: x the fleet's warp speed (fixed point)
+bool BypassScriptWindup(std::uintptr_t type);        // ftl_overhaul_windup = script: windup / winddown of the type
+bool WarpFlies(std::uintptr_t type);                 // our warp class and ftl_overhaul_flight
+// Snapshot of the components with ftl_overhaul_* fields (template pointer + values, fixed point; -1 =
+// not set) and a counter that grows with every field / define set (localisation values rebuild).
+struct ScriptComponentInfo {
+    std::uintptr_t tmpl = 0;
+    bool has_type = false;
+    Ftl type = Ftl::kHyper;
+    bool generator = false;
+    std::int64_t range = -1, speed = -1, windup = -1, winddown = -1, inhibitor_radius = -1;
+};
+std::vector<ScriptComponentInfo> ScriptComponents();
+std::uint64_t ScriptFieldsVersion();
+
+// Range of the ship's wormhole generator component (fixed point), -1 if it has none.
+std::int64_t ShipWormholeGeneratorRange(std::uintptr_t ship);
+// Largest ftl_overhaul_inhibitor_radius among the ship's components (fixed point), -1 if none.
+std::int64_t ShipInhibitorRadius(std::uintptr_t ship);
+
+std::int64_t MaxWarpRange();
+
+// Reach of the connections of a warp bypass type: its own ftl_overhaul_range if set,
+// MaxWarpRange() for anchors / nodes.
+std::int64_t LinkRange(std::uintptr_t bypass_type);
+
+}  // namespace ftl::types

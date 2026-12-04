@@ -1,0 +1,47 @@
+# Stellaris FTL Overhaul: wormhole stations.
+# ftl_wormhole.1 (on_megastructure_built): the finished construction site ftl_wormhole_station
+# is replaced with the station ship of the builder (scripted effect ftl_create_wormhole_station:
+# the ship owns the wormhole bypass). A ship keeps its owner wherever it is (a megastructure
+# follows the system owner) and can be destroyed in combat; the StellarisFTL DLL deletes its
+# bypass with it.
+
+namespace = ftl_wormhole
+
+# Root = country (builder), From = megastructure, FromFrom = system, FromFromFrom = fleet
+country_event = {
+	id = ftl_wormhole.1
+	hide_window = yes
+	is_triggered_only = yes
+
+	trigger = {
+		from = { is_megastructure_type = ftl_wormhole_station }
+	}
+
+	immediate = {
+		# at the construction ship (it stands at the site; a megastructure is no set_location target)
+		# the system for the log (FromFrom has no name here): the megastructure's system
+		from = { solar_system = { save_event_target_as = ftl_ws_built_system } }
+		# Placed from the galaxy map, the ship can finish the order without reaching the site (it
+		# builds where it stands): then the station goes into the megastructure's own system, away
+		# from the star.
+		if = {
+			limit = {
+				fromfromfrom = { solar_system = { is_same_value = event_target:ftl_ws_built_system } }
+			}
+			ftl_create_wormhole_station = { LOCATION = fromfromfrom DISTANCE = 0 }
+		}
+		else = {
+			event_target:ftl_ws_built_system = { star = { save_event_target_as = ftl_ws_star } }
+			ftl_create_wormhole_station = { LOCATION = event_target:ftl_ws_star DISTANCE = 40 }
+			log = "FTL_WORMHOLE: the construction ship of [Root.GetName] was not in [event_target:ftl_ws_built_system.GetName]: station placed at its star"
+		}
+		if = {
+			limit = { is_at_war = yes }
+			log = "FTL_WORMHOLE: station of [Root.GetName] built in [event_target:ftl_ws_built_system.GetName] (at war)"
+		}
+		else = {
+			log = "FTL_WORMHOLE: station of [Root.GetName] built in [event_target:ftl_ws_built_system.GetName]"
+		}
+		remove_megastructure = from
+	}
+}

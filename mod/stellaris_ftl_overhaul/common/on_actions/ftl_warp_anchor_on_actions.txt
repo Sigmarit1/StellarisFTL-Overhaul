@@ -1,0 +1,23 @@
+# StellarisFTL: on_action lists are merged with vanilla ones.
+on_game_start = {
+	events = {
+		ftl_mode.1
+		ftl_anchor.1
+	}
+}
+
+on_yearly_pulse = {
+	events = {
+		ftl_anchor.2
+	}
+}
+
+# Stellaris FTL Overhaul: a finished wormhole station site becomes the station ship
+# (events/ftl_wormhole_events.txt).
+# This = country (builder), From = megastructure, FromFrom = system, FromFromFrom = fleet
+on_megastructure_built = {
+	events = {
+		ftl_wormhole.1
+	}
+}
+

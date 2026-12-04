@@ -1,0 +1,175 @@
+# Stellaris FTL Overhaul: warp and wormhole technologies.
+# Start technology of an empire's FTL branch: tech_warp_drive_1 (warp empires, country flag
+# ftl_type_warp) / tech_wormhole_generation_1 (ftl_type_wormhole) / vanilla tech_hyper_drive_1
+# (the others). The rest of a branch needs its start tech. Wormhole technologies do nothing yet.
+
+tech_warp_drive_1 = {
+	# Biological ship set (Biogenesis): own name and text, as vanilla tech_bio_hyper_drive_*.
+	technology_swap = {
+		name = tech_bio_warp_drive_1
+		inherit_icon = yes
+		inherit_effects = yes
+		trigger = {
+			country_uses_bio_ships = yes
+		}
+	}
+	cost = @tier0cost3
+	area = physics
+	tier = 0
+	category = { particles }
+	start_tech = yes
+	starting_potential = { has_country_flag = ftl_type_warp }
+	is_reverse_engineerable = no
+	# Like vanilla tech_hyper_drive_1: no base weight (a zero one makes research_all_technologies
+	# skip the tech), almost certain option for its own FTL type if missing, never for the others
+	# (they can get it only by reverse engineering).
+	weight_modifier = {
+		factor = 1000
+		modifier = {
+			factor = 0
+			NOT = { has_country_flag = ftl_type_warp }
+		}
+	}
+
+	ai_weight = {
+		weight = 10000
+	}
+}
+
+tech_warp_drive_2 = {
+	# Biological ship set (Biogenesis): own name and text, as vanilla tech_bio_hyper_drive_*.
+	technology_swap = {
+		name = tech_bio_warp_drive_2
+		inherit_icon = yes
+		inherit_effects = yes
+		trigger = {
+			country_uses_bio_ships = yes
+		}
+	}
+	cost = @tier2cost1
+	area = physics
+	tier = 2
+	category = { particles }
+	is_reverse_engineerable = no
+	prerequisites = { "tech_warp_drive_1" }
+	weight = @tier2weight1
+}
+
+tech_warp_drive_3 = {
+	# Biological ship set (Biogenesis): own name and text, as vanilla tech_bio_hyper_drive_*.
+	technology_swap = {
+		name = tech_bio_warp_drive_3
+		inherit_icon = yes
+		inherit_effects = yes
+		trigger = {
+			country_uses_bio_ships = yes
+		}
+	}
+	cost = @tier4cost1
+	area = physics
+	tier = 4
+	category = { particles }
+	is_reverse_engineerable = no
+	prerequisites = { "tech_warp_drive_2" }
+	weight = @tier4weight1
+}
+
+tech_wormhole_generation_1 = {
+	# Biological ship set (Biogenesis): own name and text, as vanilla tech_bio_hyper_drive_*.
+	technology_swap = {
+		name = tech_bio_wormhole_generation_1
+		inherit_icon = yes
+		inherit_effects = yes
+		trigger = {
+			country_uses_bio_ships = yes
+		}
+	}
+	cost = @tier0cost3
+	area = physics
+	tier = 0
+	category = { particles }
+	start_tech = yes
+	starting_potential = { has_country_flag = ftl_type_wormhole }
+	is_reverse_engineerable = no
+	# Like vanilla tech_hyper_drive_1: no base weight (a zero one makes research_all_technologies
+	# skip the tech), almost certain option for its own FTL type if missing, never for the others
+	# (they can get it only by reverse engineering).
+	weight_modifier = {
+		factor = 1000
+		modifier = {
+			factor = 0
+			NOT = { has_country_flag = ftl_type_wormhole }
+		}
+	}
+
+	ai_weight = {
+		weight = 10000
+	}
+}
+
+tech_wormhole_generation_2 = {
+	# Biological ship set (Biogenesis): own name and text, as vanilla tech_bio_hyper_drive_*.
+	technology_swap = {
+		name = tech_bio_wormhole_generation_2
+		inherit_icon = yes
+		inherit_effects = yes
+		trigger = {
+			country_uses_bio_ships = yes
+		}
+	}
+	cost = @tier2cost1
+	area = physics
+	tier = 2
+	category = { particles }
+	is_reverse_engineerable = no
+	prerequisites = { "tech_wormhole_generation_1" }
+	weight = @tier2weight1
+	# 1.9: +25% opening speed (read by the StellarisFTL DLL); the range comes with the station's
+	# wormhole generator of this tier (FTL_WORMHOLE_GENERATOR_2 / _3)
+	modifier = {
+		country_wormhole_open_speed_mult = 0.25
+	}
+}
+
+tech_wormhole_generation_3 = {
+	# Biological ship set (Biogenesis): own name and text, as vanilla tech_bio_hyper_drive_*.
+	technology_swap = {
+		name = tech_bio_wormhole_generation_3
+		inherit_icon = yes
+		inherit_effects = yes
+		trigger = {
+			country_uses_bio_ships = yes
+		}
+	}
+	cost = @tier4cost1
+	area = physics
+	tier = 4
+	category = { particles }
+	is_reverse_engineerable = no
+	prerequisites = { "tech_wormhole_generation_2" }
+	weight = @tier4weight1
+	# 1.9: +25% opening speed (read by the StellarisFTL DLL); the range comes with the station's
+	# wormhole generator of this tier (FTL_WORMHOLE_GENERATOR_2 / _3)
+	modifier = {
+		country_wormhole_open_speed_mult = 0.25
+	}
+}
+
+# FTL magnet (the 1.9 subspace snare): the starbase building ftl_magnet_building.
+tech_ftl_magnet = {
+	area = physics
+	cost = @tier3cost1
+	tier = 3
+	category = { particles }
+	prerequisites = { "tech_ftl_inhibitor" }
+	weight = @tier3weight1
+	icon = "tech_ftl_inhibitor"
+
+	potential = {
+		is_nomadic = no
+	}
+
+	weight_modifier = {
+		factor = 2
+	}
+}

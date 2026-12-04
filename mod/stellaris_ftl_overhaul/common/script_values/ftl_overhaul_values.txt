@@ -1,0 +1,8 @@
+# How many wormhole stations the AI wants in peace: 2 + one per two owned planets (colonies).
+# Scope: country.
+ftl_ai_wormhole_station_limit = {
+	base = 0
+	add = trigger:num_owned_planets
+	multiply = 0.5
+	add = 2
+}

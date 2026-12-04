@@ -1,0 +1,44 @@
+# StellarisFTL: warp anchors.
+#   ftl_anchor.1 - on_game_start: anchors in every system (like vanilla game_start.31
+#                  places natural wormholes at the end of galaxy generation)
+#   ftl_anchor.2 - yearly: anchors for systems created later / old saves, and the
+#                  anchor type for all countries (new countries included).
+#                  Can be fired from the console: event ftl_anchor.2
+# Lines starting with "FTL_ANCHOR:" go to game.log.
+
+namespace = ftl_anchor
+
+event = {
+	id = ftl_anchor.1
+	hide_window = yes
+	is_triggered_only = yes
+
+	immediate = {
+		log = "FTL_ANCHOR: game start, creating anchors"
+		every_system = {
+			ftl_create_warp_anchor = yes
+		}
+		every_country = {
+			add_seen_bypass_type = ftl_warp_anchor
+		}
+		log = "FTL_ANCHOR: game start done"
+	}
+}
+
+event = {
+	id = ftl_anchor.2
+	hide_window = yes
+	is_triggered_only = yes
+
+	immediate = {
+		every_system = {
+			limit = { NOR = { has_star_flag = ftl_has_warp_anchor has_star_flag = ftl_no_warp_anchor } }
+			log = "FTL_ANCHOR: new anchor in [This.GetName]"
+			ftl_create_warp_anchor = yes
+		}
+		every_country = {
+			add_seen_bypass_type = ftl_warp_anchor
+		}
+		log = "FTL_ANCHOR: yearly check done"
+	}
+}

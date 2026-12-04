@@ -1,0 +1,26 @@
+# Stellaris FTL Overhaul: a warp / wormhole jump caught by an FTL inhibitor (posted by the
+# StellarisFTL DLL when the fleet arrives in the inhibitor system and its orders are cancelled).
+message_type = {
+	key = "FTL_INHIBITOR_PULL"
+	icon = "GFX_message_emergency_ftl_casualties"
+	icon_frame = 1
+
+	name = "MESSAGE_FTL_INHIBITOR_PULL_TITLE"
+	sound = "notification"
+	ping = "ping_notification_red"
+
+	category = fleets
+}
+
+# a hostile fleet pulled to an FTL magnet on arrival
+message_type = {
+	key = "FTL_MAGNET_PULL"
+	icon = "GFX_message_emergency_ftl_casualties"
+	icon_frame = 1
+
+	name = "MESSAGE_FTL_MAGNET_PULL_TITLE"
+	sound = "notification"
+	ping = "ping_notification_red"
+
+	category = fleets
+}

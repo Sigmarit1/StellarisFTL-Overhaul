@@ -1,0 +1,60 @@
+# Stellaris FTL Overhaul: vanilla nomad triggers (common/scripted_triggers/09_scripted_triggers_nomads.txt)
+# overridden by name: for warp / wormhole countries "neighbouring waystation" = an own waystation within
+# the country's warp / wormhole range (waystation networks link by distance, StellarisFTL DLL). Hyperspace
+# countries: the vanilla hyperlane neighbours.
+
+has_neighboring_waystation = {
+	solar_system? = {
+		OR = {
+			AND = {
+				exists = root.owner
+				root.owner = { ftl_waystations_by_distance = yes }
+				ftl_waystation_within_reach = { COUNTRY = root.owner MIN = 2 }
+			}
+			AND = {
+				NOR = {
+					AND = {
+						exists = root.owner
+						root.owner = { ftl_waystations_by_distance = yes }
+					}
+				}
+				any_neighbor_system = {
+					any_fleet_in_system = {
+						is_waystation_ship = yes
+						owner? = {
+							is_same_value = root.owner
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+nomad_new_low_value_wayline_site = {
+	from = {
+		NOT = {
+			has_valid_civic = civic_void_reavers
+		}
+	}
+	nomad_high_value_waystation_site = no
+	OR = {
+		AND = {
+			from = { ftl_waystations_by_distance = yes }
+			NOT = { ftl_waystation_within_reach = { COUNTRY = from MIN = 1 } }
+		}
+		AND = {
+			from = { ftl_waystations_by_distance = no }
+			NOT = {
+				any_neighbor_system = {
+					any_fleet_in_system = {
+						is_waystation_ship = yes
+						owner? = {
+							is_same_value = from
+						}
+					}
+				}
+			}
+		}
+	}
+}

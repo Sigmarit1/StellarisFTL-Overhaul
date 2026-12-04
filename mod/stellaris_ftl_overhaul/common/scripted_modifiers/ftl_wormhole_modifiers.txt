@@ -1,0 +1,19 @@
+# Stellaris FTL Overhaul: wormhole modifiers (country). The game does nothing with them by
+# itself; the StellarisFTL DLL reads them from the country that owns the station (as 1.9):
+#   range        = 65 x (1 + country_wormhole_range_mult)                (1.9)
+#   opening rate = 1.3 x (1 + country_wormhole_open_speed_mult) per micro update
+#   required     = (200 + fleet size) x 1.3 if the target system is not friendly
+
+country_wormhole_range_mult = {
+	icon = mod_ship_ftl_jumpdrive_range_mult
+	percentage = yes
+	good = yes
+	category = country
+}
+
+country_wormhole_open_speed_mult = {
+	icon = mod_ship_windup_mult
+	percentage = yes
+	good = yes
+	category = country
+}

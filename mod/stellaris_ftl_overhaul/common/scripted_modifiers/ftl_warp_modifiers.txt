@@ -1,0 +1,41 @@
+# StellarisFTL: warp-only ship modifiers. The game does nothing with them by itself;
+# the StellarisFTL DLL reads them from each warp ship:
+#   range    = (drive base range + ship_warp_range_add) x (1 + ship_warp_range_mult)
+#   speed    = 0.35 x HYPERDRIVE_INTERSTELLAR_TRAVEL_SPEED x (1 + ship_warp_speed_mult)
+#   windup   = 1.0 x distance x (1 + ship_warp_windup_mult)    micro updates (10 per day)
+#   winddown = 8.0 x distance x (1 + ship_warp_winddown_mult)  micro updates
+# Hyperdrive / jump drive technologies do not affect warp.
+
+ship_warp_range_add = {
+	icon = mod_ship_ftl_jumpdrive_range_mult
+	good = yes
+	category = ship
+}
+
+ship_warp_range_mult = {
+	icon = mod_ship_ftl_jumpdrive_range_mult
+	percentage = yes
+	good = yes
+	category = ship
+}
+
+ship_warp_speed_mult = {
+	icon = mod_ship_interstellar_speed_mult
+	percentage = yes
+	good = yes
+	category = ship
+}
+
+ship_warp_windup_mult = {
+	icon = mod_ship_windup_mult
+	percentage = yes
+	good = no
+	category = ship
+}
+
+ship_warp_winddown_mult = {
+	icon = mod_ship_windup_mult
+	percentage = yes
+	good = no
+	category = ship
+}

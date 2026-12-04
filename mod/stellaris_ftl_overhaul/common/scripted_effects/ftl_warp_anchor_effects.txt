@@ -1,0 +1,29 @@
+# StellarisFTL: create the hidden warp anchor of a system.
+# Scope: system. Skips systems that already have one (star flag ftl_has_warp_anchor)
+# and systems where anchors are forbidden (star flag ftl_no_warp_anchor — other
+# scripts/mods may set it, e.g. in a solar system initializer).
+# The holder is an invisible ambient object. create_bypass is vanilla-allowed only in
+# megastructure scope; the StellarisFTL DLL also allows it in ambient object scope and
+# moves the holder to the system's outer edge (without the DLL: script error, no anchor).
+ftl_create_warp_anchor = {
+	if = {
+		limit = {
+			NOR = {
+				has_star_flag = ftl_has_warp_anchor
+				has_star_flag = ftl_no_warp_anchor
+			}
+		}
+		create_ambient_object = {
+			type = "ftl_warp_anchor_object"
+			location = star
+		}
+		last_created_ambient_object = {
+			set_ambient_object_flag = ftl_warp_anchor
+			create_bypass = {
+				owner = this
+				type = ftl_warp_anchor
+			}
+		}
+		set_star_flag = ftl_has_warp_anchor
+	}
+}

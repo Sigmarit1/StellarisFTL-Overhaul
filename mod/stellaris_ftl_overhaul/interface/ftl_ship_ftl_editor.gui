@@ -1,0 +1,186 @@
+# Stellaris FTL Overhaul: FTL method editor of the empire designer (tab "FTL Method").
+# Created by the StellarisFTL DLL; the choice is stored in the empire design.
+guiTypes = {
+	containerWindowType = {
+		name = "ship_ftl_editor"
+		moveable = no
+		position = { x = -405 y = -50 }
+		size = { width = 1040 height = 405 }
+		orientation = center
+
+		background = {
+			name = "background"
+			spriteType = "GFX_subwindow_tile_plain_solid"
+		}
+		iconType = {
+			name = "hex_bg"
+			spriteType = "GFX_hex_bg"
+			position = { x = -10 y = -8 }
+			alwaysTransparent = yes
+		}
+		iconType = {
+			name = "header_line"
+			spriteType = "GFX_line"
+			position = { x = 6 y = 26 }
+		}
+		instantTextBoxType = {
+			name = "header_label"
+			font = "malgun_goth_24"
+			position = { x = 16 y = 7 }
+			maxWidth = 400
+			text = "FTL_METHOD_LABEL"
+			alwaysTransparent = yes
+		}
+
+		# hyperspace: the StellarisFTL DLL listens to clicks on this container's background
+		containerWindowType = {
+			name = "hyperspace"
+			position = { x = 10 y = 45 }
+			size = { width = 505 height = 160 }
+
+			background = {
+				name = "background"
+				spriteType = "GFX_clean_frame_area"
+				clicksound = "interface"
+			}
+			containerWindowType = {
+				name = "selected"
+				position = { x = -1 y = -1 }
+				size = { width = 507 height = 162 }
+				background = {
+					name = "background"
+					spriteType = "GFX_glow_tile_orange"
+					alwaysTransparent = yes
+				}
+			}
+			iconType = {
+				name = "picture"
+				spriteType = "GFX_ftl_travel_method_02"
+				position = { x = 10 y = 13 }
+				scale = 0.75
+				alwaysTransparent = yes
+			}
+			instantTextBoxType = {
+				name = "label"
+				font = "malgun_goth_24"
+				position = { x = 187 y = 10 }
+				maxWidth = 300
+				text = "FTL_METHOD_HYPERSPACE"
+				format = left
+				alwaysTransparent = yes
+			}
+			instantTextBoxType = {
+				name = "desc"
+				font = "cg_16b"
+				text_color_code = "L"
+				position = { x = 187 y = 42 }
+				maxWidth = 305
+				maxHeight = 110
+				fixedsize = yes
+				text = "FTL_METHOD_HYPERSPACE_DESC"
+				format = left
+				alwaysTransparent = yes
+			}
+		}
+		# warp: the StellarisFTL DLL listens to clicks on this container's background
+		containerWindowType = {
+			name = "warp"
+			position = { x = 525 y = 45 }
+			size = { width = 505 height = 160 }
+
+			background = {
+				name = "background"
+				spriteType = "GFX_clean_frame_area"
+				clicksound = "interface"
+			}
+			containerWindowType = {
+				name = "selected"
+				position = { x = -1 y = -1 }
+				size = { width = 507 height = 162 }
+				background = {
+					name = "background"
+					spriteType = "GFX_glow_tile_orange"
+					alwaysTransparent = yes
+				}
+			}
+			iconType = {
+				name = "picture"
+				spriteType = "GFX_ftl_travel_method_01"
+				position = { x = 10 y = 13 }
+				scale = 0.75
+				alwaysTransparent = yes
+			}
+			instantTextBoxType = {
+				name = "label"
+				font = "malgun_goth_24"
+				position = { x = 187 y = 10 }
+				maxWidth = 300
+				text = "FTL_METHOD_WARP"
+				format = left
+				alwaysTransparent = yes
+			}
+			instantTextBoxType = {
+				name = "desc"
+				font = "cg_16b"
+				text_color_code = "L"
+				position = { x = 187 y = 42 }
+				maxWidth = 305
+				maxHeight = 110
+				fixedsize = yes
+				text = "FTL_METHOD_WARP_DESC"
+				format = left
+				alwaysTransparent = yes
+			}
+		}
+		# wormhole: the StellarisFTL DLL listens to clicks on this container's background
+		containerWindowType = {
+			name = "wormhole"
+			position = { x = 10 y = 220 }
+			size = { width = 505 height = 160 }
+
+			background = {
+				name = "background"
+				spriteType = "GFX_clean_frame_area"
+				clicksound = "interface"
+			}
+			containerWindowType = {
+				name = "selected"
+				position = { x = -1 y = -1 }
+				size = { width = 507 height = 162 }
+				background = {
+					name = "background"
+					spriteType = "GFX_glow_tile_orange"
+					alwaysTransparent = yes
+				}
+			}
+			iconType = {
+				name = "picture"
+				spriteType = "GFX_ftl_travel_method_03"
+				position = { x = 10 y = 13 }
+				scale = 0.75
+				alwaysTransparent = yes
+			}
+			instantTextBoxType = {
+				name = "label"
+				font = "malgun_goth_24"
+				position = { x = 187 y = 10 }
+				maxWidth = 300
+				text = "FTL_METHOD_WORMHOLE"
+				format = left
+				alwaysTransparent = yes
+			}
+			instantTextBoxType = {
+				name = "desc"
+				font = "cg_16b"
+				text_color_code = "L"
+				position = { x = 187 y = 42 }
+				maxWidth = 305
+				maxHeight = 110
+				fixedsize = yes
+				text = "FTL_METHOD_WORMHOLE_DESC"
+				format = left
+				alwaysTransparent = yes
+			}
+		}
+	}
+}

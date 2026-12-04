@@ -1,0 +1,991 @@
+# Stellaris FTL Overhaul: copy of the vanilla 00_utilities_drives.txt (4.6.1), replaces it.
+# Changed: BIO_DRIVE (a hyperdrive that needs no technology) is not available to warp /
+# wormhole empires (country flags ftl_type_warp / ftl_type_wormhole, set by the StellarisFTL
+# DLL). Hyperdrives stay tied to their technologies (an empire's FTL branch = its start tech).
+# Icons set here are the ones show in the actual slot.
+
+@cost1 = 5
+@cost2 = 10
+@cost3 = 15
+@cost4 = 20
+
+@cost_fauna_1 = 20
+@cost_fauna_2 = 40
+@cost_fauna_3 = 60
+@cost_fauna_4 = 80
+
+@power0 = -5
+@power1 = -10
+@power2 = -15
+@power3 = -20
+@power4 = -30
+
+#############
+# UTILITIES #
+#############
+
+### NON-FTL DRIVE
+utility_component_template = {
+	key = "EMPTY_DRIVE"
+	size = small
+	icon = "GFX_ship_part_empty_ftl_drive"
+	icon_frame = 1
+	power = 0
+
+	potential = {
+		OR = {
+			from = {
+				country_uses_bio_ships = no
+			}
+			is_arkship_ship = yes
+		}
+	}
+
+	show_tech_unlock_if = {
+		country_uses_bio_ships = no
+	}
+	component_set = "ftl_components"
+	upgrades_to = "HYPER_DRIVE_1"
+
+	ai_weight = {
+		base = 0
+	}
+}
+
+# Subspace Drive
+
+utility_component_template = {
+	key = "SUBSPACE_DRIVE"
+	size = small
+	icon = "GFX_ship_part_subspace_drive"
+	icon_frame = 1
+
+	power = @power0
+	resources = {
+		category = ship_components
+		cost = {
+			alloys = @cost1
+		}
+	}
+
+	potential = {
+		OR = {
+			is_eager_explorer_ship = yes
+			is_ship_class = shipclass_military
+			is_ship_class = shipclass_transport
+			is_arkship_ship = yes
+		}
+	}
+
+	show_tech_unlock_if = {
+		country_uses_bio_ships = no
+	}
+
+	ftl = no
+	jumpdrive = yes
+	ship_modifier = {
+		ship_jumpdrive_cooldown_mult = -0.25
+		ship_ftl_jumpdrive_range_mult = -0.50
+	}
+	prerequisites = { "tech_subspace_drive" }
+	ai_weight = {
+		weight = 1
+	}
+	component_set = "ftl_components"
+	upgrades_to = "HYPER_DRIVE_1"
+}
+
+
+### HYPER DRIVES
+utility_component_template = {
+	key = "HYPER_DRIVE_1"
+	size = small
+	icon = "GFX_ship_part_hyper_drive_1"
+	icon_frame = 1
+	power = @power1
+	resources = {
+		category = ship_components
+		cost = {
+			alloys = @cost1
+		}
+	}
+	ftl = yes
+
+	ship_modifier = {
+		ship_disengage_opportunities_add = 1
+	}
+
+	ai_weight = {
+		weight = 1
+		# Stellaris FTL Overhaul: the AI keeps its own FTL type (a drive of another type only x0.01)
+		modifier = {
+			factor = 0.01
+			OR = { has_country_flag = ftl_type_warp has_country_flag = ftl_type_wormhole }
+		}
+	}
+
+	potential = {
+		is_eager_explorer_ship = no
+		OR = {
+			from = {
+				country_uses_bio_ships = no
+			}
+			is_arkship_ship = yes
+		}
+	}
+
+	show_tech_unlock_if = {
+		country_uses_bio_ships = no
+	}
+	prerequisites = { "tech_hyper_drive_1" }
+	component_set = "ftl_components"
+	upgrades_to = "HYPER_DRIVE_2"
+}
+
+utility_component_template = {
+	key = "HYPER_DRIVE_2"
+	size = small
+	icon = "GFX_ship_part_hyper_drive_2"
+	icon_frame = 1
+	power = @power2
+	resources = {
+		category = ship_components
+		cost = {
+			alloys = @cost2
+		}
+	}
+	ftl = yes
+	ship_modifier = {
+		ship_disengage_opportunities_add = 1
+		ship_windup_mult = -0.25
+	}
+
+	ai_weight = {
+		weight = 2
+		# Stellaris FTL Overhaul: the AI keeps its own FTL type (a drive of another type only x0.01)
+		modifier = {
+			factor = 0.01
+			OR = { has_country_flag = ftl_type_warp has_country_flag = ftl_type_wormhole }
+		}
+	}
+
+	potential = {
+		is_eager_explorer_ship = no
+		OR = {
+			from = {
+				country_uses_bio_ships = no
+			}
+			is_arkship_ship = yes
+		}
+	}
+
+	show_tech_unlock_if = {
+		country_uses_bio_ships = no
+	}
+	prerequisites = { "tech_hyper_drive_2" }
+	component_set = "ftl_components"
+	upgrades_to = "HYPER_DRIVE_3"
+}
+
+utility_component_template = {
+	key = "HYPER_DRIVE_3"
+	size = small
+	icon = "GFX_ship_part_hyper_drive_3"
+	icon_frame = 1
+	power = @power3
+	resources = {
+		category = ship_components
+		cost = {
+			alloys = @cost3
+		}
+	}
+	ftl = yes
+	ship_modifier = {
+		ship_disengage_opportunities_add = 1
+		ship_windup_mult = -0.5
+	}
+
+	ai_weight = {
+		weight = 3
+		# Stellaris FTL Overhaul: the AI keeps its own FTL type (a drive of another type only x0.01)
+		modifier = {
+			factor = 0.01
+			OR = { has_country_flag = ftl_type_warp has_country_flag = ftl_type_wormhole }
+		}
+	}
+
+	potential = {
+		is_eager_explorer_ship = no
+		OR = {
+			from = {
+				country_uses_bio_ships = no
+			}
+			is_arkship_ship = yes
+		}
+	}
+
+	show_tech_unlock_if = {
+		country_uses_bio_ships = no
+	}
+	prerequisites = { "tech_hyper_drive_3" }
+	component_set = "ftl_components"
+	upgrades_to = "JUMP_DRIVE_1"
+}
+
+### Jump drives
+
+utility_component_template = {
+	key = "JUMP_DRIVE_1"
+	size = small
+	icon = "GFX_ship_part_jump_drive_1"
+	icon_frame = 1
+	power = @power4
+	resources = {
+		category = ship_components
+		cost = {
+			alloys = @cost4
+		}
+	}
+
+	potential = {
+		ship_uses_jump_drives = yes
+		OR = {
+			from = {
+				country_uses_bio_ships = no
+			}
+			is_arkship_ship = yes
+		}
+	}
+
+	show_tech_unlock_if = {
+		country_uses_bio_ships = no
+	}
+
+	ftl = yes
+	jumpdrive = yes
+	ship_modifier = {
+		ship_disengage_opportunities_add = 1
+		ship_windup_mult = -0.7
+	}
+
+	ai_weight = {
+		weight = 4
+	}
+
+	prerequisites = { "tech_jump_drive_1" }
+	component_set = "ftl_components"
+	upgrades_to = "PSI_JUMP_DRIVE_1"
+}
+
+### Jump drives
+utility_component_template = {
+	key = "PSI_JUMP_DRIVE_1"
+	size = small
+	icon = "GFX_ship_part_psi_jump_drive_1"
+	icon_frame = 1
+	power = @power4
+	resources = {
+		category = ship_components
+		cost = {
+			alloys = @cost4
+		}
+	}
+
+	potential = {
+		ship_uses_jump_drives = yes
+		OR = {
+			from = {
+				country_uses_bio_ships = no
+			}
+			is_arkship_ship = yes
+		}
+	}
+
+	show_tech_unlock_if = {
+		country_uses_bio_ships = no
+	}
+
+	ftl = yes
+	jumpdrive = yes
+	ship_modifier = {
+		ship_disengage_opportunities_add = 2
+		ship_windup_mult = -0.8
+		ship_ftl_jumpdrive_range_mult = 0.50
+	}
+
+	ai_weight = {
+		weight = 5
+	}
+
+	prerequisites = { "tech_psi_jump_drive_1" }
+	component_set = "ftl_components"
+}
+
+##########################
+# Space Fauna Components #
+##########################
+
+utility_component_template = {
+	key = "BIO_DRIVE"
+	size = small
+	icon = "GFX_ship_part_bio_warp_drive_1"
+	icon_frame = 1
+	power = 0
+	ftl = yes
+
+	resources = {
+		category = ship_components
+		inline_script = {
+			script = "grand_archive/mutations/component_dynamic_cost"
+			COST = @cost_fauna_1
+		}
+	}
+
+	ship_modifier = {
+		ship_disengage_opportunities_add = 1
+	}
+
+	ai_weight = {
+		weight = 1
+		# Stellaris FTL Overhaul: the AI keeps its own FTL type (a drive of another type only x0.01)
+		modifier = {
+			factor = 0.01
+			OR = { has_country_flag = ftl_type_warp has_country_flag = ftl_type_wormhole }
+		}
+	}
+
+	component_set = "ftl_components_bio"
+	upgrades_to = "BIO_DRIVE_2"
+
+	# Stellaris FTL Overhaul
+	potential = {
+		from = { NOR = { has_country_flag = ftl_type_warp has_country_flag = ftl_type_wormhole } }
+	}
+}
+
+utility_component_template = {
+	key = "BIO_DRIVE_2"
+	size = small
+	icon = "GFX_ship_part_bio_warp_drive_2"
+	icon_frame = 1
+	power = 0
+	ftl = yes
+
+	resources = {
+		category = ship_components
+		inline_script = {
+			script = "grand_archive/mutations/component_dynamic_cost"
+			COST = @cost_fauna_2
+		}
+	}
+
+	ship_modifier = {
+		ship_disengage_opportunities_add = 1
+		ship_windup_mult = -0.2
+	}
+
+	ai_weight = {
+		weight = 2
+		# Stellaris FTL Overhaul: the AI keeps its own FTL type (a drive of another type only x0.01)
+		modifier = {
+			factor = 0.01
+			OR = { has_country_flag = ftl_type_warp has_country_flag = ftl_type_wormhole }
+		}
+	}
+
+	prerequisites = { "tech_hyper_drive_2" "tech_hyper_drive_bio_integration" }
+	component_set = "ftl_components_bio"
+	upgrades_to = "BIO_DRIVE_3"
+}
+
+utility_component_template = {
+	key = "BIO_DRIVE_3"
+	size = small
+	icon = "GFX_ship_part_bio_subspace_drive"
+	icon_frame = 1
+	power = 0
+	ftl = yes
+
+	resources = {
+		category = ship_components
+		inline_script = {
+			script = "grand_archive/mutations/component_dynamic_cost"
+			COST = @cost_fauna_3
+		}
+	}
+
+	ship_modifier = {
+		ship_disengage_opportunities_add = 1
+		ship_windup_mult = -0.4
+	}
+
+	ai_weight = {
+		weight = 3
+		# Stellaris FTL Overhaul: the AI keeps its own FTL type (a drive of another type only x0.01)
+		modifier = {
+			factor = 0.01
+			OR = { has_country_flag = ftl_type_warp has_country_flag = ftl_type_wormhole }
+		}
+	}
+
+	prerequisites = { "tech_hyper_drive_3" "tech_hyper_drive_bio_integration" }
+	component_set = "ftl_components_bio"
+	upgrades_to = "BIO_DRIVE_4"
+}
+
+utility_component_template = {
+	key = "BIO_DRIVE_4"
+	size = small
+	icon = "GFX_ship_part_bio_jump_drive_1"
+	icon_frame = 1
+	power = 0
+	ftl = yes
+	jumpdrive = yes
+
+	resources = {
+		category = ship_components
+		inline_script = {
+			script = "grand_archive/mutations/component_dynamic_cost"
+			COST = @cost_fauna_4
+		}
+	}
+
+	ai_weight = {
+		weight = 4
+	}
+
+	ship_modifier = {
+		ship_disengage_opportunities_add = 1
+		ship_windup_mult = -0.6
+	}
+
+	prerequisites = { "tech_jump_drive_1" "tech_hyper_drive_bio_integration" }
+	component_set = "ftl_components_bio"
+}
+
+utility_component_template = {
+	key = "BIO_DRIVE_5"
+	size = small
+	icon = "GFX_ship_part_bio_psi_jump_drive_1"
+	icon_frame = 1
+	power = 0
+	ftl = yes
+	jumpdrive = yes
+
+	resources = {
+		category = ship_components
+		inline_script = {
+			script = "grand_archive/mutations/component_dynamic_cost"
+			COST = @cost_fauna_4
+		}
+	}
+
+	ship_modifier = {
+		ship_disengage_opportunities_add = 2
+		ship_windup_mult = -0.7
+	}
+
+	ai_weight = {
+		weight = 5
+	}
+
+	prerequisites = { "tech_psi_jump_drive_1" "tech_hyper_drive_bio_integration" }
+	component_set = "ftl_components_bio"
+}
+
+#########################################
+# Stellaris FTL Overhaul: WARP DRIVES   #
+#########################################
+# Tied to the warp technologies (tech_warp_drive_1 is the start tech of warp empires).
+# Range, speed, windup and winddown: the ftl_overhaul_* fields of each drive (read by the
+# StellarisFTL DLL); the anchor link limit: define NFTLOverhaul.WARP_MAX_JUMP_RANGE.
+utility_component_template = {
+	key = "WARP_DRIVE_1"
+	size = small
+	icon = "GFX_ship_part_warp_drive_1"
+	icon_frame = 1
+	power = @power1
+	resources = {
+		category = ship_components
+		cost = {
+			alloys = @cost1
+		}
+	}
+	ftl = yes
+	# Stellaris FTL Overhaul (read by the DLL): a warp drive, its jump range, flight speed and
+	# windup / winddown multipliers (ship_warp_* modifiers of other sources apply on top)
+	ftl_overhaul_type = warp
+	ftl_overhaul_range = 50
+	ftl_overhaul_speed = 1.0
+	ftl_overhaul_windup = 1.0
+	ftl_overhaul_winddown = 1.0
+	ship_modifier = {
+		ship_disengage_opportunities_add = 1
+	}
+	ai_weight = {
+		weight = 1
+		# Stellaris FTL Overhaul: the AI keeps its own FTL type (a drive of another type only x0.01)
+		modifier = {
+			factor = 0.01
+			NOT = { has_country_flag = ftl_type_warp }
+		}
+	}
+	potential = {
+		is_eager_explorer_ship = no
+		OR = {
+			from = { country_uses_bio_ships = no }
+			is_arkship_ship = yes
+		}
+	}
+	show_tech_unlock_if = {
+		country_uses_bio_ships = no
+	}
+	prerequisites = { "tech_warp_drive_1" }
+	component_set = "ftl_components"
+	upgrades_to = "WARP_DRIVE_2"
+}
+
+utility_component_template = {
+	key = "WARP_DRIVE_2"
+	size = small
+	icon = "GFX_ship_part_warp_drive_2"
+	icon_frame = 1
+	power = @power2
+	resources = {
+		category = ship_components
+		cost = {
+			alloys = @cost2
+		}
+	}
+	ftl = yes
+	# Stellaris FTL Overhaul (read by the DLL): a warp drive, its jump range, flight speed and
+	# windup / winddown multipliers (ship_warp_* modifiers of other sources apply on top)
+	ftl_overhaul_type = warp
+	ftl_overhaul_range = 70
+	ftl_overhaul_speed = 1.5
+	ftl_overhaul_windup = 0.75
+	ftl_overhaul_winddown = 0.75
+	ship_modifier = {
+		ship_disengage_opportunities_add = 1
+	}
+	ai_weight = {
+		weight = 2
+		# Stellaris FTL Overhaul: the AI keeps its own FTL type (a drive of another type only x0.01)
+		modifier = {
+			factor = 0.01
+			NOT = { has_country_flag = ftl_type_warp }
+		}
+	}
+	potential = {
+		is_eager_explorer_ship = no
+		OR = {
+			from = { country_uses_bio_ships = no }
+			is_arkship_ship = yes
+		}
+	}
+	show_tech_unlock_if = {
+		country_uses_bio_ships = no
+	}
+	prerequisites = { "tech_warp_drive_2" }
+	component_set = "ftl_components"
+	upgrades_to = "WARP_DRIVE_3"
+}
+
+utility_component_template = {
+	key = "WARP_DRIVE_3"
+	size = small
+	icon = "GFX_ship_part_warp_drive_3"
+	icon_frame = 1
+	power = @power3
+	resources = {
+		category = ship_components
+		cost = {
+			alloys = @cost3
+		}
+	}
+	ftl = yes
+	# Stellaris FTL Overhaul (read by the DLL): a warp drive, its jump range, flight speed and
+	# windup / winddown multipliers (ship_warp_* modifiers of other sources apply on top)
+	ftl_overhaul_type = warp
+	ftl_overhaul_range = 90
+	ftl_overhaul_speed = 2.0
+	ftl_overhaul_windup = 0.5
+	ftl_overhaul_winddown = 0.5
+	ship_modifier = {
+		ship_disengage_opportunities_add = 1
+	}
+	ai_weight = {
+		weight = 3
+		# Stellaris FTL Overhaul: the AI keeps its own FTL type (a drive of another type only x0.01)
+		modifier = {
+			factor = 0.01
+			NOT = { has_country_flag = ftl_type_warp }
+		}
+	}
+	potential = {
+		is_eager_explorer_ship = no
+		OR = {
+			from = { country_uses_bio_ships = no }
+			is_arkship_ship = yes
+		}
+	}
+	show_tech_unlock_if = {
+		country_uses_bio_ships = no
+	}
+	prerequisites = { "tech_warp_drive_3" }
+	component_set = "ftl_components"
+}
+
+#################################################
+# Stellaris FTL Overhaul: BIOLOGICAL WARP DRIVES #
+#################################################
+# "Space Folding Organ" I-III: warp drives of empires with the biological ship set (Biogenesis),
+# as BIO_HYPER_DRIVE_* are for hyperdrives: unlocked by the same technologies (tech_warp_drive_1-3,
+# shown there for bio empires), same warp values as WARP_DRIVE_*, cost in food.
+# Icons: GFX_ship_part_ftl_bio_warp_drive_* (interface/ftl_overhaul.gfx).
+utility_component_template = {
+	key = "BIO_WARP_DRIVE_1"
+	size = small
+	icon = "GFX_ship_part_ftl_bio_warp_drive_1"
+	icon_frame = 1
+	power = @power1
+	resources = {
+		category = ship_components
+		cost = {
+			food = @cost1
+			mult = @alloy_to_food_cost_ratio
+		}
+	}
+	ftl = yes
+	# Stellaris FTL Overhaul (read by the DLL): a warp drive, its jump range, flight speed and
+	# windup / winddown multipliers (ship_warp_* modifiers of other sources apply on top)
+	ftl_overhaul_type = warp
+	ftl_overhaul_range = 50
+	ftl_overhaul_speed = 1.0
+	ftl_overhaul_windup = 1.0
+	ftl_overhaul_winddown = 1.0
+	ship_modifier = {
+		ship_disengage_opportunities_add = 1
+	}
+	ai_weight = {
+		weight = 1
+		# Stellaris FTL Overhaul: the AI keeps its own FTL type (a drive of another type only x0.01)
+		modifier = {
+			factor = 0.01
+			NOT = { has_country_flag = ftl_type_warp }
+		}
+	}
+	potential = {
+		is_eager_explorer_ship = no
+		is_arkship_ship = no
+		from = { country_uses_bio_ships = yes }
+	}
+	show_tech_unlock_if = {
+		country_uses_bio_ships = yes
+	}
+	prerequisites = { "tech_warp_drive_1" }
+	component_set = "ftl_components"
+	upgrades_to = "BIO_WARP_DRIVE_2"
+}
+
+utility_component_template = {
+	key = "BIO_WARP_DRIVE_2"
+	size = small
+	icon = "GFX_ship_part_ftl_bio_warp_drive_2"
+	icon_frame = 1
+	power = @power2
+	resources = {
+		category = ship_components
+		cost = {
+			food = @cost2
+			mult = @alloy_to_food_cost_ratio
+		}
+	}
+	ftl = yes
+	# Stellaris FTL Overhaul (read by the DLL): a warp drive, its jump range, flight speed and
+	# windup / winddown multipliers (ship_warp_* modifiers of other sources apply on top)
+	ftl_overhaul_type = warp
+	ftl_overhaul_range = 70
+	ftl_overhaul_speed = 1.5
+	ftl_overhaul_windup = 0.75
+	ftl_overhaul_winddown = 0.75
+	ship_modifier = {
+		ship_disengage_opportunities_add = 1
+	}
+	ai_weight = {
+		weight = 2
+		# Stellaris FTL Overhaul: the AI keeps its own FTL type (a drive of another type only x0.01)
+		modifier = {
+			factor = 0.01
+			NOT = { has_country_flag = ftl_type_warp }
+		}
+	}
+	potential = {
+		is_eager_explorer_ship = no
+		is_arkship_ship = no
+		from = { country_uses_bio_ships = yes }
+	}
+	show_tech_unlock_if = {
+		country_uses_bio_ships = yes
+	}
+	prerequisites = { "tech_warp_drive_2" }
+	component_set = "ftl_components"
+	upgrades_to = "BIO_WARP_DRIVE_3"
+}
+
+utility_component_template = {
+	key = "BIO_WARP_DRIVE_3"
+	size = small
+	icon = "GFX_ship_part_ftl_bio_warp_drive_3"
+	icon_frame = 1
+	power = @power3
+	resources = {
+		category = ship_components
+		cost = {
+			food = @cost3
+			mult = @alloy_to_food_cost_ratio
+		}
+	}
+	ftl = yes
+	# Stellaris FTL Overhaul (read by the DLL): a warp drive, its jump range, flight speed and
+	# windup / winddown multipliers (ship_warp_* modifiers of other sources apply on top)
+	ftl_overhaul_type = warp
+	ftl_overhaul_range = 90
+	ftl_overhaul_speed = 2.0
+	ftl_overhaul_windup = 0.5
+	ftl_overhaul_winddown = 0.5
+	ship_modifier = {
+		ship_disengage_opportunities_add = 1
+	}
+	ai_weight = {
+		weight = 3
+		# Stellaris FTL Overhaul: the AI keeps its own FTL type (a drive of another type only x0.01)
+		modifier = {
+			factor = 0.01
+			NOT = { has_country_flag = ftl_type_warp }
+		}
+	}
+	potential = {
+		is_eager_explorer_ship = no
+		is_arkship_ship = no
+		from = { country_uses_bio_ships = yes }
+	}
+	show_tech_unlock_if = {
+		country_uses_bio_ships = yes
+	}
+	prerequisites = { "tech_warp_drive_3" }
+	component_set = "ftl_components"
+}
+
+#############################################
+# Stellaris FTL Overhaul: FAUNA WARP DRIVES #
+#############################################
+# Space fauna of warp empires (amoebas, tiyanki...: set ftl_components_bio) - the warp analog of
+# BIO_DRIVE (not available to warp / wormhole empires). Tiers as BIO_DRIVE: II and III also need
+# tech_hyper_drive_bio_integration.
+utility_component_template = {
+	key = "FAUNA_WARP_DRIVE_1"
+	size = small
+	icon = "GFX_ship_part_ftl_fauna_warp_drive_1"
+	icon_frame = 1
+	power = 0
+	ftl = yes
+	# Stellaris FTL Overhaul (read by the DLL): a warp drive, its jump range, flight speed and
+	# windup / winddown multipliers (ship_warp_* modifiers of other sources apply on top)
+	ftl_overhaul_type = warp
+	ftl_overhaul_range = 50
+	ftl_overhaul_speed = 1.0
+	ftl_overhaul_windup = 1.0
+	ftl_overhaul_winddown = 1.0
+	resources = {
+		category = ship_components
+		inline_script = {
+			script = "grand_archive/mutations/component_dynamic_cost"
+			COST = @cost_fauna_1
+		}
+	}
+	ship_modifier = {
+		ship_disengage_opportunities_add = 1
+	}
+	ai_weight = {
+		weight = 1
+		# Stellaris FTL Overhaul: the AI keeps its own FTL type (a drive of another type only x0.01)
+		modifier = {
+			factor = 0.01
+			NOT = { has_country_flag = ftl_type_warp }
+		}
+	}
+	potential = {
+		from = { has_country_flag = ftl_type_warp }
+	}
+	prerequisites = { "tech_warp_drive_1" }
+	component_set = "ftl_components_bio"
+	upgrades_to = "FAUNA_WARP_DRIVE_2"
+}
+
+utility_component_template = {
+	key = "FAUNA_WARP_DRIVE_2"
+	size = small
+	icon = "GFX_ship_part_ftl_fauna_warp_drive_2"
+	icon_frame = 1
+	power = 0
+	ftl = yes
+	# Stellaris FTL Overhaul (read by the DLL): a warp drive, its jump range, flight speed and
+	# windup / winddown multipliers (ship_warp_* modifiers of other sources apply on top)
+	ftl_overhaul_type = warp
+	ftl_overhaul_range = 70
+	ftl_overhaul_speed = 1.5
+	ftl_overhaul_windup = 0.75
+	ftl_overhaul_winddown = 0.75
+	resources = {
+		category = ship_components
+		inline_script = {
+			script = "grand_archive/mutations/component_dynamic_cost"
+			COST = @cost_fauna_2
+		}
+	}
+	ship_modifier = {
+		ship_disengage_opportunities_add = 1
+	}
+	ai_weight = {
+		weight = 2
+		# Stellaris FTL Overhaul: the AI keeps its own FTL type (a drive of another type only x0.01)
+		modifier = {
+			factor = 0.01
+			NOT = { has_country_flag = ftl_type_warp }
+		}
+	}
+	potential = {
+		from = { has_country_flag = ftl_type_warp }
+	}
+	prerequisites = { "tech_warp_drive_2" "tech_hyper_drive_bio_integration" }
+	component_set = "ftl_components_bio"
+	upgrades_to = "FAUNA_WARP_DRIVE_3"
+}
+
+utility_component_template = {
+	key = "FAUNA_WARP_DRIVE_3"
+	size = small
+	icon = "GFX_ship_part_ftl_fauna_warp_drive_3"
+	icon_frame = 1
+	power = 0
+	ftl = yes
+	# Stellaris FTL Overhaul (read by the DLL): a warp drive, its jump range, flight speed and
+	# windup / winddown multipliers (ship_warp_* modifiers of other sources apply on top)
+	ftl_overhaul_type = warp
+	ftl_overhaul_range = 90
+	ftl_overhaul_speed = 2.0
+	ftl_overhaul_windup = 0.5
+	ftl_overhaul_winddown = 0.5
+	resources = {
+		category = ship_components
+		inline_script = {
+			script = "grand_archive/mutations/component_dynamic_cost"
+			COST = @cost_fauna_3
+		}
+	}
+	ship_modifier = {
+		ship_disengage_opportunities_add = 1
+	}
+	ai_weight = {
+		weight = 3
+		# Stellaris FTL Overhaul: the AI keeps its own FTL type (a drive of another type only x0.01)
+		modifier = {
+			factor = 0.01
+			NOT = { has_country_flag = ftl_type_warp }
+		}
+	}
+	potential = {
+		from = { has_country_flag = ftl_type_warp }
+	}
+	prerequisites = { "tech_warp_drive_3" "tech_hyper_drive_bio_integration" }
+	component_set = "ftl_components_bio"
+}
+
+#########################################
+# Stellaris FTL Overhaul: WORMHOLE DRIVE #
+#########################################
+# Wormhole empires only (country flag ftl_type_wormhole). The ship does not move by itself:
+# it jumps through the owner's wormhole stations (StellarisFTL DLL). As in 1.9: no power,
+# no cost.
+utility_component_template = {
+	key = "WORMHOLE_DRIVE"
+	size = small
+	icon = "GFX_ship_part_wormhole"
+	icon_frame = 1
+	power = 0
+	resources = {
+		category = ship_components
+		cost = {
+			alloys = 0
+		}
+	}
+	ftl = yes
+	ftl_overhaul_type = wormhole	# Stellaris FTL Overhaul (DLL): travels through wormholes
+	ship_modifier = {
+		ship_disengage_opportunities_add = 1
+	}
+	ai_weight = {
+		weight = 1
+		# Stellaris FTL Overhaul: the AI keeps its own FTL type (a drive of another type only x0.01)
+		modifier = {
+			factor = 0.01
+			NOT = { has_country_flag = ftl_type_wormhole }
+		}
+	}
+	potential = {
+		from = { has_country_flag = ftl_type_wormhole }
+		OR = {
+			from = { country_uses_bio_ships = no }
+			is_arkship_ship = yes
+		}
+	}
+	show_tech_unlock_if = {
+		country_uses_bio_ships = no
+	}
+	prerequisites = { "tech_wormhole_generation_1" }
+	component_set = "ftl_components"
+}
+
+# "Subspace Stabilisation Organ": the wormhole drive of empires with the biological ship set
+# (unlocked by tech_wormhole_generation_1, shown there for bio empires). As the wormhole drive:
+# no power, no cost; the ship jumps through the owner's wormhole stations (StellarisFTL DLL).
+utility_component_template = {
+	key = "BIO_WORMHOLE_DRIVE"
+	size = small
+	icon = "GFX_ship_part_ftl_bio_wormhole_drive"
+	icon_frame = 1
+	power = 0
+	resources = {
+		category = ship_components
+		cost = {
+			food = 0
+		}
+	}
+	ftl = yes
+	ftl_overhaul_type = wormhole	# Stellaris FTL Overhaul (DLL): travels through wormholes
+	ship_modifier = {
+		ship_disengage_opportunities_add = 1
+	}
+	ai_weight = {
+		weight = 1
+		# Stellaris FTL Overhaul: the AI keeps its own FTL type (a drive of another type only x0.01)
+		modifier = {
+			factor = 0.01
+			NOT = { has_country_flag = ftl_type_wormhole }
+		}
+	}
+	potential = {
+		is_eager_explorer_ship = no
+		is_arkship_ship = no
+		from = {
+			has_country_flag = ftl_type_wormhole
+			country_uses_bio_ships = yes
+		}
+	}
+	show_tech_unlock_if = {
+		country_uses_bio_ships = yes
+	}
+	prerequisites = { "tech_wormhole_generation_1" }
+	component_set = "ftl_components"
+}

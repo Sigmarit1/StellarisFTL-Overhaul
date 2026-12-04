@@ -1,0 +1,240 @@
+# Stellaris FTL Overhaul: FTL method of a country (country scope).
+# The StellarisFTL DLL sets the flag when the country is created from its empire design
+# (designer tab "FTL Method"). Using the flags here also registers their names while
+# the scripts load, so every machine has the same flag ids.
+ftl_uses_hyperspace = { has_country_flag = ftl_type_hyperspace }
+ftl_uses_warp = { has_country_flag = ftl_type_warp }
+ftl_uses_wormhole = { has_country_flag = ftl_type_wormhole }
+
+# AI wormhole stations (system scope; $COUNTRY$ = the wormhole country).
+# A war target of the country: a system of a war enemy that is the enemy's capital system or
+# that the country claims (claims are the usual war goals).
+ftl_ai_war_target_system = {
+	exists = owner
+	owner = { is_at_war_with = $COUNTRY$ }
+	OR = {
+		$COUNTRY$ = { has_claim = prev }
+		owner = {
+			exists = capital_scope
+			capital_scope = { solar_system = { is_same_value = prevprevprev } }
+		}
+	}
+}
+# One of the country's wormhole stations reaches this system (straight line within its wormhole
+# range: 65 / 97 / 130 units with tech_wormhole_generation_1 / _2 / _3).
+ftl_own_wormhole_reaches = {
+	$COUNTRY$ = {
+		any_owned_fleet = {
+			has_fleet_flag = ftl_wormhole_station
+			solar_system = {
+				OR = {
+					distance = { source = prevprevprev type = euclidean max_distance <= 65 }
+					AND = {
+						$COUNTRY$ = { has_technology = tech_wormhole_generation_2 }
+						distance = { source = prevprevprev type = euclidean max_distance <= 97 }
+					}
+					AND = {
+						$COUNTRY$ = { has_technology = tech_wormhole_generation_3 }
+						distance = { source = prevprevprev type = euclidean max_distance <= 130 }
+					}
+				}
+			}
+		}
+	}
+}
+
+# Nomad waystations of warp / wormhole countries link by distance (StellarisFTL DLL). Scope: a system;
+# COUNTRY: the owner; MIN: own waystations needed (1 for a site without a waystation, 2 when the
+# scope system has its own one, which then counts too).
+#  - warp: another own waystation within the warp range (50 / 70 / 90 by tech_warp_drive_2/3);
+#  - wormhole: an own wormhole station whose range (65 / 97 / 130 by tech_wormhole_generation_2/3)
+#    covers both this system and at least MIN own waystations (user decision: linked only through
+#    one and the same station).
+ftl_waystation_within_reach = {
+	OR = {
+		AND = {
+			$COUNTRY$ = { ftl_uses_warp = yes }
+			$COUNTRY$ = {
+				any_owned_fleet = {
+					is_waystation_ship = yes
+					solar_system = {
+						NOT = { is_same_value = prevprevprev }
+						OR = {
+							distance = { source = prevprevprev type = euclidean max_distance <= 50 }
+							AND = {
+								$COUNTRY$ = { has_technology = tech_warp_drive_2 }
+								distance = { source = prevprevprev type = euclidean max_distance <= 70 }
+							}
+							AND = {
+								$COUNTRY$ = { has_technology = tech_warp_drive_3 }
+								distance = { source = prevprevprev type = euclidean max_distance <= 90 }
+							}
+						}
+					}
+				}
+			}
+		}
+		AND = {
+			$COUNTRY$ = { ftl_uses_wormhole = yes }
+			$COUNTRY$ = {
+				any_owned_fleet = {
+					has_fleet_flag = ftl_wormhole_station
+					solar_system = {
+						# this = the station's system; prevprevprev = the scope system
+						OR = {
+							AND = {
+								distance = { source = prevprevprev type = euclidean max_distance <= 65 }
+								$COUNTRY$ = {
+									count_owned_fleet = {
+										limit = {
+											is_waystation_ship = yes
+											solar_system = { distance = { source = prevprevprev type = euclidean max_distance <= 65 } }
+										}
+										count >= $MIN$
+									}
+								}
+							}
+							AND = {
+								$COUNTRY$ = { has_technology = tech_wormhole_generation_2 }
+								distance = { source = prevprevprev type = euclidean max_distance <= 97 }
+								$COUNTRY$ = {
+									count_owned_fleet = {
+										limit = {
+											is_waystation_ship = yes
+											solar_system = { distance = { source = prevprevprev type = euclidean max_distance <= 97 } }
+										}
+										count >= $MIN$
+									}
+								}
+							}
+							AND = {
+								$COUNTRY$ = { has_technology = tech_wormhole_generation_3 }
+								distance = { source = prevprevprev type = euclidean max_distance <= 130 }
+								$COUNTRY$ = {
+									count_owned_fleet = {
+										limit = {
+											is_waystation_ship = yes
+											solar_system = { distance = { source = prevprevprev type = euclidean max_distance <= 130 } }
+										}
+										count >= $MIN$
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+# a warp / wormhole country (waystations by distance)
+ftl_waystations_by_distance = {
+	OR = {
+		ftl_uses_warp = yes
+		ftl_uses_wormhole = yes
+	}
+}
+
+# a starbase with a weapon module (scope: starbase): the AI puts FTL inhibitors only on armed ones
+ftl_starbase_is_armed = {
+	OR = {
+		has_starbase_module = starbase_laser_battery
+		has_starbase_module = starbase_archaeo_laser_battery
+		has_starbase_module = starbase_particle_launcher
+		has_starbase_module = starbase_psionic_torpedo
+		has_starbase_module = starbase_mass_driver_battery
+		has_starbase_module = starbase_archaeo_mass_driver_battery
+		has_starbase_module = starbase_swarmer_missile_battery
+		has_starbase_module = starbase_scourge_missile_battery
+		has_starbase_module = starbase_hangar_bay
+		has_starbase_module = starbase_archaeo_hangar_bay
+		has_starbase_module = starbase_psionic_hangar_bay
+		has_starbase_module = starbase_amoeba_hangar_bay
+		has_starbase_module = starbase_swarm_hangar_bay
+	}
+}
+
+# AI border fortresses (starbase type sfortress, generated copy of 00_starbase_types.txt): the vanilla
+# rule needs a hyperlane bottleneck, which means nothing against warp / wormhole fleets. Scope:
+# starbase. True if a not friendly regular empire owns a system within 100 units of this one:
+#  - (a) for warp / wormhole owners: any such empire (no bottleneck needed);
+#  - (b) for every owner: such an empire using warp or wormholes (it can jump past bottlenecks).
+ftl_fortress_threat_by_distance = {
+	exists = owner
+	solar_system = {
+		any_country = {
+			is_country_type = default
+			NOR = {
+				is_same_value = root.owner
+				is_in_federation_with = root.owner
+				has_association_status = root.owner
+				has_defensive_pact = root.owner
+				has_non_aggression_pact = root.owner
+				has_overlord = root.owner
+				AND = {
+					has_subject = root.owner
+					has_loyalty > 0
+				}
+			}
+			OR = {
+				root.owner = { ftl_waystations_by_distance = yes }
+				ftl_waystations_by_distance = yes
+			}
+			any_system_within_border = {
+				distance = { source = prevprev type = euclidean max_distance <= 100 }
+			}
+		}
+	}
+}
+
+# "Hyperlane only" vanilla checks (tools/make_hyper_checks.py): by-distance alternatives for warp /
+# wormhole empires; hyperspace pairs keep the vanilla check.
+# Country scope: this country and COUNTRY border each other by distance (one of them warp / wormhole;
+# is_neighbor_of counts systems within NEIGHBOR_DISTANCE through the StellarisFTL DLL).
+ftl_borders_by_distance = {
+	OR = {
+		ftl_waystations_by_distance = yes
+		$COUNTRY$ = { ftl_waystations_by_distance = yes }
+	}
+	is_neighbor_of = $COUNTRY$
+}
+# System scope: COUNTRY owns a system within 90 units (NFTLOverhaul NEIGHBOR_DISTANCE) of this system,
+# and COUNTRY or this system's owner uses warp / wormholes.
+ftl_system_near_country_by_distance = {
+	OR = {
+		$COUNTRY$ = { ftl_waystations_by_distance = yes }
+		AND = {
+			exists = owner
+			owner = { ftl_waystations_by_distance = yes }
+		}
+	}
+	$COUNTRY$ = {
+		any_system_within_border = {
+			distance = { source = prevprev type = euclidean max_distance <= 90 }
+		}
+	}
+}
+# System scope: a frontier system of the warp / wormhole country COUNTRY (instead of a hyperlane
+# bottleneck): a not friendly regular empire owns a system within 100 units.
+ftl_frontier_by_distance = {
+	$COUNTRY$ = { ftl_waystations_by_distance = yes }
+	any_country = {
+		is_country_type = default
+		NOR = {
+			is_same_value = $COUNTRY$
+			is_in_federation_with = $COUNTRY$
+			has_association_status = $COUNTRY$
+			has_defensive_pact = $COUNTRY$
+			has_non_aggression_pact = $COUNTRY$
+			has_overlord = $COUNTRY$
+			AND = {
+				has_subject = $COUNTRY$
+				has_loyalty > 0
+			}
+		}
+		any_system_within_border = {
+			distance = { source = prevprev type = euclidean max_distance <= 100 }
+		}
+	}
+}

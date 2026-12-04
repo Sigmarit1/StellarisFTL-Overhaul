@@ -1,0 +1,30 @@
+# Stellaris FTL Overhaul: wormhole station bypass (megastructure ftl_wormhole_station).
+# connection_type = wormhole is read by the StellarisFTL DLL: a station is linked (both ways)
+# with the warp anchors of the systems within its owner's wormhole range, in the same
+# hyperlane island. Only wormhole fleets of the station's owner may use it (1.9 rule: one end
+# of every jump is the station's system). Opening time (capacity) and the instant transit
+# are computed by the DLL. Without the DLL the unknown word gives "no connections".
+
+ftl_wormhole_station = {
+	name = ftl_wormhole_station_BYPASS
+	extends_sensors = no	# sensors do not spread through FTL Overhaul links
+	is_pathfind = yes
+	uses_action = no
+	requires_exploration = no
+	always_active = yes
+	windup_time = 0
+	winddown_time = 0
+	ftl_multiplier = 0
+	icon_frame = 12		# wormhole icon (vanilla wormhole bypasses)
+	remember_instances = no
+	galactic_map_tooltip_header = ftl_wormhole_station_BYPASS
+	galactic_map_tooltip_desc = ftl_wormhole_station_BYPASS_DESC
+	connection_type = wormhole
+	animation_time = 1
+	ftl_ship_effect = "ftl_overhaul_wormhole_ship_effect_entity"
+	ftl_bypass_effect = "ftl_overhaul_wormhole_bypass_effect_entity"
+
+	country_can_use = {
+		always = yes
+	}
+}

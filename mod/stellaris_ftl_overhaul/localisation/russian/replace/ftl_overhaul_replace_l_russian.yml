@@ -1,0 +1,4 @@
+﻿l_russian:
+ # Stellaris FTL Overhaul: the vanilla starbase inhibitor component is an empty placeholder (the FTL
+ # inhibitor is a starbase building)
+ STARBASE_AURA_FTL_INHIBITOR:0 "Место для подавителя"

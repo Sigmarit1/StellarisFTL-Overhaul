@@ -1,0 +1,196 @@
+# Stellaris FTL Overhaul: construction site of the wormhole station (1.9). Free placement outside
+# the gravity well, one per system, in own or unclaimed systems. A separate order button in the
+# construction ship's orders (order_icon). When it is finished, events/ftl_wormhole_events.txt
+# replaces it with the station itself: an immobile ship that owns the wormhole bypass
+# (ship_sizes/ftl_wormhole_station.txt). Model: the 1.9 wormhole station (mammalian; still in 4.6.1).
+
+ftl_wormhole_station = {
+	entity = "mammalian_01_wormhole_station_entity"
+	construction_entity = "mammalian_01_wormhole_station_construction_entity"
+	portrait = "GFX_megastructure_construction_background"
+	order_icon = "GFX_fleet_order_button_build_wormhole_station"
+	place_entity_on_planet_plane = no
+	build_type = outside_gravity_well
+	show_galactic_map_icon = no
+	show_in_outliner = yes
+	build_time = 180
+	resources = {
+		category = megastructures
+		cost = {
+			alloys = 150
+		}
+	}
+
+	construction_blocks_and_blocked_by = self_type
+	custom_tooltip_requirements = "MEGASTRUCTURE_TOOLTIP_REQUIREMENTS_OUTSIDE_GRAVITY_WELL"
+
+	dismantle_cost = {
+		category = megastructures
+		cost = {
+			energy = 50
+		}
+	}
+	dismantle_time = 90
+	dismantle_potential = {
+		always = yes
+	}
+	dismantle_possible = {
+		always = yes
+	}
+
+	potential = {
+		has_technology = tech_wormhole_generation_1
+	}
+
+	possible = {
+		custom_tooltip = {
+			fail_text = "ftl_requires_own_or_unowned_system"
+			OR = {
+				is_inside_border = from
+				NOT = { exists = owner }
+			}
+		}
+		custom_tooltip = {
+			fail_text = "ftl_requires_no_wormhole_station"
+			NOT = {
+				any_fleet_in_system = { has_fleet_flag = ftl_wormhole_station }
+			}
+		}
+	}
+
+	placement_rules = {
+	}
+
+	# AI (scope: the system, from: the country), distances in straight lines (type = euclidean).
+	# One construction site at a time. A site must be within the wormhole range of an own station
+	# (construction ships jump through the stations: 65 / 97 / 130 units by technology).
+	# - Peace: up to ftl_ai_wormhole_station_limit stations (2 + one per two planets), none within
+	#   60 units of an own station; own systems first, unclaimed systems at the border.
+	# - War, while a war target is out of reach of the own stations: a bridge towards it (as the
+	#   1.9 AI did) - no station limit, 40 units spacing, systems near an unreached war target worth
+	#   more (x2 / x6 / x20 within 250 / 130 / 65 units). War targets: enemy capitals and enemy
+	#   systems the country claims (scripted triggers ftl_ai_war_target_system, ftl_own_wormhole_reaches).
+	ai_weight = {
+		factor = 0
+		modifier = {
+			add = 20
+			from = { has_country_flag = ftl_type_wormhole }
+		}
+		# one site at a time
+		modifier = {
+			factor = 0
+			from = { any_owned_megastructure = { is_megastructure_type = ftl_wormhole_station } }
+		}
+		# reachable from an own station
+		modifier = {
+			factor = 0
+			NOT = {
+				from = {
+					any_owned_fleet = {
+						has_fleet_flag = ftl_wormhole_station
+						solar_system = {
+							OR = {
+								distance = { source = root type = euclidean max_distance <= 65 }
+								AND = {
+									root.from = { has_technology = tech_wormhole_generation_2 }
+									distance = { source = root type = euclidean max_distance <= 97 }
+								}
+								AND = {
+									root.from = { has_technology = tech_wormhole_generation_3 }
+									distance = { source = root type = euclidean max_distance <= 130 }
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+		# spacing 40 units always
+		modifier = {
+			factor = 0
+			from = {
+				any_owned_fleet = {
+					has_fleet_flag = ftl_wormhole_station
+					solar_system = { distance = { source = root type = euclidean max_distance <= 40 } }
+				}
+			}
+		}
+		# without a bridge to build: the peace rules (limit, 60 units spacing)
+		modifier = {
+			factor = 0
+			NOT = {
+				root.from = {
+					is_at_war = yes
+					any_system = {
+						ftl_ai_war_target_system = { COUNTRY = root.from }
+						NOT = { ftl_own_wormhole_reaches = { COUNTRY = root.from } }
+					}
+				}
+			}
+			from = {
+				OR = {
+					count_owned_fleet = {
+						limit = { has_fleet_flag = ftl_wormhole_station }
+						count >= value:ftl_ai_wormhole_station_limit
+					}
+					any_owned_fleet = {
+						has_fleet_flag = ftl_wormhole_station
+						solar_system = { distance = { source = root type = euclidean max_distance <= 60 } }
+					}
+				}
+			}
+		}
+		modifier = {
+			factor = 3
+			is_owned_by = from
+		}
+		modifier = {
+			factor = 1.5
+			NOT = { exists = owner }
+			any_neighbor_system = { is_owned_by = root.from }
+		}
+		# bridge: towards a war target out of reach (enemy capital or claimed enemy system)
+		modifier = {
+			factor = 2
+			any_system = {
+				ftl_ai_war_target_system = { COUNTRY = root.from }
+				NOT = { ftl_own_wormhole_reaches = { COUNTRY = root.from } }
+				distance = { source = root type = euclidean max_distance <= 250 }
+			}
+		}
+		modifier = {
+			factor = 3
+			any_system = {
+				ftl_ai_war_target_system = { COUNTRY = root.from }
+				NOT = { ftl_own_wormhole_reaches = { COUNTRY = root.from } }
+				distance = { source = root type = euclidean max_distance <= 130 }
+			}
+		}
+		modifier = {
+			factor = 3.33
+			any_system = {
+				ftl_ai_war_target_system = { COUNTRY = root.from }
+				NOT = { ftl_own_wormhole_reaches = { COUNTRY = root.from } }
+				distance = { source = root type = euclidean max_distance <= 65 }
+			}
+		}
+		# bridge: far from the enemy (more than 250 units) - not worth it at war
+		modifier = {
+			factor = 0.1
+			root.from = {
+				is_at_war = yes
+				any_system = {
+					ftl_ai_war_target_system = { COUNTRY = root.from }
+					NOT = { ftl_own_wormhole_reaches = { COUNTRY = root.from } }
+				}
+			}
+			NOT = {
+				any_system = {
+					ftl_ai_war_target_system = { COUNTRY = root.from }
+					NOT = { ftl_own_wormhole_reaches = { COUNTRY = root.from } }
+					distance = { source = root type = euclidean max_distance <= 250 }
+				}
+			}
+		}
+	}
+}
