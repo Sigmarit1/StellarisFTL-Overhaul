@@ -109,6 +109,19 @@ ftl_warp_cannon = {
 }
 ```
 
+### Fields of any bypass type (users, inhibitors, magnets)
+
+| field | values | default | meaning |
+|---|---|---|---|
+| `ftl_overhaul_inhibitable` | `no` / `line` / `reach` | `no` | whether jumps through this bypass are caught by FTL inhibitors. `line`: caught if the straight line between the two systems passes within the catch radius of a hostile inhibitor; the fleet ends up at the edge of the inhibitor's system (orders cancelled, message) — unless that system is its target. `reach` (also `yes`): the same, but only inhibitors within the jump's reach count — warp: the fleet's jump range from the departure system (own-range types: their range); wormholes: the station's range from the station; a type without a reach works as `line`. A jump back to the system the fleet came from is never caught. A fleet standing in the system of a hostile inhibitor may leave through such bypasses only back to the system it came from (as vanilla hyperlanes) |
+| `ftl_overhaul_magnetic` | `yes` / `no` | `no` | a fleet arriving through this bypass in a system with a hostile FTL magnet comes out next to the magnet and loses its orders |
+| `ftl_overhaul_users` | `hyper` / `warp` / `wormhole`, several in quotes: `"warp wormhole"` | none (every fleet) | which fleets may use the bypass, by the FTL type of their drives. The type's own rules still apply: warp anchors need the fleet's warp range (hyperdrive fleets have none) or, for wormhole fleets, an own station in range; a wormhole station is used only by its owner's wormhole fleets. Mod files: anchors `"warp wormhole"` (a wormhole jump ends at the target system's anchor), stations `wormhole`, vanilla `relay_bypass` (overridden in `zz_ftl_overhaul_relay_bypass.txt`) `hyper` |
+
+The bypass decides, not the fleet's FTL type. Both mod bypass types (`ftl_warp_anchor`,
+`ftl_wormhole_station`) have both keys; vanilla gateways, natural wormholes, L-gates etc. have none
+(not caught, not pulled — as in vanilla). Hyperlanes keep the vanilla inhibitor (no leaving by
+hyperlane except the way the fleet came) and the vanilla magnet.
+
 ### Where bypasses can be created
 Vanilla `create_bypass` works only in megastructure scope. The DLL also allows it:
 - in **ambient object** scope — warp anchors; the DLL moves the anchor to the system's outer edge;
@@ -317,9 +330,12 @@ For **warp and wormhole** countries and fleets (hyperspace stays vanilla):
 - hyperlanes are hidden on the map while the player has no `tech_hyper_drive_1`.
 
 For **everybody**:
-- FTL inhibitors catch warp and wormhole jumps at the start of the jump (the fleet stays at the exit
-  point, orders are cancelled, a message is sent) unless the target is the inhibitor's system;
-- an FTL magnet pulls fleets jumping into its system;
+- FTL inhibitors catch jumps through bypasses with `ftl_overhaul_inhibitable = line` / `reach` (warp anchors,
+  wormhole stations) at the start of the jump: the fleet ends up at the edge of the inhibitor's system,
+  orders are cancelled, a message is sent — unless the target is the inhibitor's system; vanilla
+  bypasses are not caught;
+- an FTL magnet pulls fleets arriving through bypasses with `ftl_overhaul_magnetic = yes` (and, as in
+  vanilla, by hyperlane);
 - no fleets with mixed FTL types;
 - tooltips with numbers (`FTLO_VAL_*`) and refusal reasons.
 

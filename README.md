@@ -108,6 +108,16 @@ Fields of a `connection_type = warp` bypass type:
 | `ftl_overhaul_speed` | number > 0 | 1.0 | x the fleet's warp speed while flying |
 | `ftl_overhaul_windup` | `script` / `distance` | `distance` | windup / winddown from `windup_time` / `winddown_time` of the type, or by distance (as anchors) |
 
+Fields of any bypass type (default `no`; the bypass decides, not the fleet's FTL type):
+
+| field | values | meaning |
+|---|---|---|
+| `ftl_overhaul_inhibitable` | `no` / `line` / `reach` | caught by hostile FTL inhibitors: `line` — the jump line passes an inhibitor's catch radius; `reach` — the same, only inhibitors within the jump's reach (warp range / station range). Never a jump back to where the fleet came from; from the inhibitor's own system a fleet may only go back |
+| `ftl_overhaul_magnetic` | `yes` / `no` | fleets arriving through it come out next to a hostile FTL magnet |
+| `ftl_overhaul_users` | `hyper` / `warp` / `wormhole`, several in quotes | which fleets may use the bypass (default: every fleet); the type's own rules (range, own station) still apply |
+
+The mod's warp anchors and wormhole stations have both inhibitor/magnet keys; vanilla gateways and wormholes have none. Users: anchors `"warp wormhole"`, stations `wormhole`, vanilla hyper relays `hyper` (overridden).
+
 `create_bypass` also works in ambient object scope (warp anchors) and ship scope (wormhole
 stations; the bypass is deleted with the ship).
 
@@ -256,6 +266,16 @@ DLL добавляет свои скриптовые ключи; без DLL иг
 | `ftl_overhaul_flight` | `yes` / `no` | `yes` | полёт через космос / мгновенный переход |
 | `ftl_overhaul_speed` | число > 0 | 1.0 | множитель к варп-скорости флота в полёте |
 | `ftl_overhaul_windup` | `script` / `distance` | `distance` | разгон и торможение из `windup_time` / `winddown_time` типа или по расстоянию (как у якорей) |
+
+Поля любого типа байпаса (по умолчанию `no`; решает байпас, а не тип FTL флота):
+
+| поле | значения | смысл |
+|---|---|---|
+| `ftl_overhaul_inhibitable` | `no` / `line` / `reach` | ловят враждебные подавители FTL: `line` — линия прыжка проходит в радиусе перехвата; `reach` — то же, но только подавители в пределах досягаемости прыжка (дальность варпа / радиус станции). Прыжок назад, откуда флот прибыл, — никогда; из системы подавителя можно уйти только назад |
+| `ftl_overhaul_magnetic` | `yes` / `no` | прибывшие через него выходят рядом с враждебным FTL-магнитом |
+| `ftl_overhaul_users` | `hyper` / `warp` / `wormhole`, несколько — в кавычках | какие флоты могут пользоваться байпасом (по умолчанию — все); правила типа (дальность, своя станция) остаются |
+
+У варп-якорей и станций червоточин мода — оба ключа подавителя и магнита; у ванильных врат и червоточин — нет. Пользователи: якоря `"warp wormhole"`, станции `wormhole`, ванильные гиперретрансляторы `hyper` (переопределены).
 
 `create_bypass` работает также у невидимых объектов (варп-якоря) и у кораблей (станции червоточин;
 байпас удаляется вместе с кораблём).

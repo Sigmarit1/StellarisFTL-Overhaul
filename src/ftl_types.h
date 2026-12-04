@@ -122,6 +122,20 @@ std::int64_t BypassOwnRange(std::uintptr_t type);    // ftl_overhaul_range (fixe
 bool BypassFlight(std::uintptr_t type);              // ftl_overhaul_flight: fly through space (else instant)
 std::int64_t BypassSpeedMult(std::uintptr_t type);   // ftl_overhaul_speed: x the fleet's warp speed (fixed point)
 bool BypassScriptWindup(std::uintptr_t type);        // ftl_overhaul_windup = script: windup / winddown of the type
+// Any bypass type (default no): jumps through it are caught by FTL inhibitors / arrivals through it
+// are pulled by FTL magnets (fleets of every FTL type; hyperlanes stay vanilla).
+// ftl_overhaul_inhibitable: 0 = no (default), 1 = line (the jump line within an inhibitor's catch
+// radius), 2 = reach (also yes: like line, only inhibitors within the jump's reach)
+int BypassInhibitable(std::uintptr_t type);
+bool BypassMagnetic(std::uintptr_t type);            // ftl_overhaul_magnetic = yes
+// ftl_overhaul_users = "hyper warp wormhole": which fleets may use the bypass type (a bit per Ftl,
+// UsersBit); 0 = no key: every fleet (the class rules still apply, e.g. ranges, station owner).
+inline std::uint8_t UsersBit(Ftl f) { return static_cast<std::uint8_t>(1u << static_cast<unsigned>(f)); }
+std::uint8_t BypassUsers(std::uintptr_t type);
+inline bool BypassUsableBy(std::uintptr_t type, Ftl f) {
+    const std::uint8_t m = BypassUsers(type);
+    return m == 0 || (m & UsersBit(f)) != 0;
+}
 bool WarpFlies(std::uintptr_t type);                 // our warp class and ftl_overhaul_flight
 // Snapshot of the components with ftl_overhaul_* fields (template pointer + values, fixed point; -1 =
 // not set) and a counter that grows with every field / define set (localisation values rebuild).

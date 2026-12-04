@@ -398,7 +398,13 @@ struct Rules {
     std::int64_t warp_speed;  // fixed point per micro update (0 = unknown)
     std::int64_t jump_k;      // windup + winddown ticks per map unit (fixed point)
     std::uint32_t owner = 0xffffffffu;  // wormhole fleets: owner country id (station check)
+    // The fleet stands in a system with a hostile FTL inhibitor: from trap_system it may leave through
+    // inhibitable bypasses only to trap_to (the system it came from). 0xffffffff = not trapped.
+    std::uint32_t trap_system = 0xffffffffu;
+    std::uint32_t trap_to = 0xffffffffu;
 };
+// Fills the trap fields of a fleet's rules (defined with the inhibitor code further below).
+void FleetTrap(std::uintptr_t fleet, std::uint32_t* trap_system, std::uint32_t* trap_to);
 struct LastParams {
     std::uintptr_t params;
     std::uintptr_t fleet;
@@ -524,6 +530,7 @@ std::uintptr_t* __fastcall HookPathParamsInit(std::uintptr_t* out, std::uintptr_
     t_last = {reinterpret_cast<std::uintptr_t>(out), fleet,
               {info.type, range, info.type == Ftl::kWarp ? info.warp_speed : 0, info.windup_k + info.winddown_k,
                owner}};
+    if (info.type != Ftl::kHyper) FleetTrap(fleet, &t_last.rules.trap_system, &t_last.rules.trap_to);
     return result;
 }
 
@@ -737,6 +744,7 @@ bool AdoptSearchFleet(std::uintptr_t params, std::uintptr_t forced = 0) {
     if (info.type != Ftl::kHyper) SafeForbidHyperlanes(params);
     t_last = {params, f,
               {info.type, range, info.type == Ftl::kWarp ? info.warp_speed : 0, info.windup_k + info.winddown_k, owner}};
+    if (info.type != Ftl::kHyper) FleetTrap(f, &t_last.rules.trap_system, &t_last.rules.trap_to);
     return true;
 }
 
@@ -847,13 +855,15 @@ bool OwnStationIn(std::uint32_t system_id, std::uint32_t owner);
 std::uint32_t StationOwnerId(std::uintptr_t b);
 long long StationSignature();
 
-// Exit rules:
-//   wormhole fleet: anchors within the owner's wormhole range when an own station is in the
-//                   current or in the target system (1.9), vanilla bypasses except relays;
-//   hyper fleet: everything except our warp bypasses (anchors / nodes, own-range types);
-//   warp fleet:  warp nodes whose system is within the warp range of `from`,
-//                own-range types (their connections are already limited to their own range),
-//                vanilla bypasses (gateways, wormholes, ...), no hyper relays.
+// Exit rules. Who may use a bypass type: its ftl_overhaul_users (no key: every fleet); the mod's
+// files give the anchors "warp wormhole", stations / gate links "wormhole", the hyper relay
+// (relay_bypass, overridden) "hyper". Then the class rules:
+//   wormhole station: wormhole fleets of the station's owner, within the station's range;
+//   warp node:   warp fleets within the warp range of `from`; wormhole fleets within the owner's
+//                wormhole range when an own station is in the current or in the target system
+//                (1.9); hyper fleets never (no drive range);
+//   own-range types: their connections are already limited to their own range;
+//   vanilla bypasses and gate links: no further rule.
 // *warp_d2 = squared distance for kept warp node / own-range exits, -1 otherwise;
 // *own_range = the kept exit is of a type with its own range (no fleet range check).
 bool KeepExit(std::uintptr_t bypass, const Rules& rules, const game::Pos* from, int* out_of_range,
@@ -861,11 +871,12 @@ bool KeepExit(std::uintptr_t bypass, const Rules& rules, const game::Pos* from, 
     *warp_d2 = -1;
     *own_range = false;
     if (bypass == 0) return true;  // unreadable: vanilla behaviour
-    const types::BypassClass cls = types::ClassifyBypassType(game::BypassType(bypass));
+    const std::uintptr_t btype = game::BypassType(bypass);
+    if (!types::BypassUsableBy(btype, rules.ftl)) return false;  // ftl_overhaul_users
+    const types::BypassClass cls = types::ClassifyBypassType(btype);
     if (cls == types::BypassClass::kWormholeGateLink) {
-        // gate pair: wormhole fleets only; an unlinked gate is linked to itself (script
-        // set_linked_to = this): an exit into the own system is no link
-        if (rules.ftl != Ftl::kWormhole) return false;
+        // gate pair: an unlinked gate is linked to itself (script set_linked_to = this): an exit
+        // into the own system is no link
         game::Pos to{};
         if (from != nullptr && game::SystemPositionById(game::BypassSystemId(bypass), &to) && to.x == from->x &&
             to.y == from->y) {
@@ -887,11 +898,9 @@ bool KeepExit(std::uintptr_t bypass, const Rules& rules, const game::Pos* from, 
         }
         return true;
     }
-    if (rules.ftl == Ftl::kHyper) return !types::IsWarpFlight(cls);
-    if (cls == types::BypassClass::kHyperRelay) return false;
-    if (cls == types::BypassClass::kVanilla) return true;
-    if (rules.ftl == Ftl::kWormhole) {
-        if (cls != types::BypassClass::kWarpNode) return false;  // own-range types are warp only
+    if (cls == types::BypassClass::kVanilla || cls == types::BypassClass::kHyperRelay) return true;
+    if (cls == types::BypassClass::kWarpNode && rules.ftl == Ftl::kHyper) return false;  // no drive range
+    if (rules.ftl == Ftl::kWormhole && cls == types::BypassClass::kWarpNode) {
         game::Pos to{};
         const std::uint32_t to_sys = game::BypassSystemId(bypass);
         if (from == nullptr || !game::SystemPositionById(to_sys, &to)) return false;
@@ -971,6 +980,7 @@ struct ExitTimes {
 };
 thread_local ExitTimes t_exit_times;
 
+
 int SafeCompactExits(std::uintptr_t tls, const ExitArray& a, const Rules& rules, const game::Pos* from,
                      int* out_of_range, ExitTimes* times) {
     int removed = 0;
@@ -980,7 +990,8 @@ int SafeCompactExits(std::uintptr_t tls, const ExitArray& a, const Rules& rules,
             const std::uint32_t id = a.data[i];
             std::int64_t d2 = -1;
             bool own_range = false;
-            if (KeepExit(game::BypassFromId(id), rules, from, out_of_range, &d2, &own_range)) {
+            const bool kept = KeepExit(game::BypassFromId(id), rules, from, out_of_range, &d2, &own_range);
+            if (kept) {
                 if (w < kMaxExitTimes) {
                     times->id[w] = id;
                     times->time[w] =
@@ -1000,6 +1011,43 @@ int SafeCompactExits(std::uintptr_t tls, const ExitArray& a, const Rules& rules,
     }
     return removed;
 }
+
+// A trapped fleet (Rules::trap_*) in its trap system: inhibitable bypass exits only to trap_to; the
+// exit times (index-aligned with the exits) are compacted with them. Returns the removed count.
+int SafeTrapFilter(std::uintptr_t tls, const Rules& rules, ExitTimes* times) {
+    int removed = 0;
+    __try {
+        std::uint32_t* data = *reinterpret_cast<std::uint32_t**>(tls + kTlsExitData);
+        const int count = *reinterpret_cast<const int*>(tls + kTlsExitCount);
+        const bool aligned = times != nullptr && times->count == count;
+        int w = 0;
+        for (int i = 0; i < count; ++i) {
+            const std::uintptr_t b = game::BypassFromId(data[i]);
+            bool keep = true;
+            if (b != 0 && types::BypassInhibitable(game::BypassType(b)) > 0) {
+                const types::BypassClass cls = types::ClassifyBypassType(game::BypassType(b));
+                const std::uint32_t target =
+                    cls == types::BypassClass::kWormholeStation ? BypassOwnerSystemId(b) : game::BypassSystemId(b);
+                keep = target == rules.trap_to;
+            }
+            if (!keep) {
+                ++removed;
+                continue;
+            }
+            if (aligned && w < kMaxExitTimes && i < kMaxExitTimes) {
+                times->id[w] = times->id[i];
+                times->time[w] = times->time[i];
+            }
+            data[w++] = data[i];
+        }
+        *reinterpret_cast<int*>(tls + kTlsExitCount) = w;
+        if (aligned) times->count = w < kMaxExitTimes ? w : kMaxExitTimes;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+    return removed;
+}
+std::atomic<long long> g_trap_exits_removed{0};
 
 // Fast warp filter using the neighbour cache (defined further below); returns the
 // number of removed exits, or -2 if the cache could not be used.
@@ -1120,6 +1168,13 @@ void __fastcall HookBuildBypassExits(std::uintptr_t system) {
     if (rules.ftl == Ftl::kWarp) removed = FilterWarpExitsCached(system, tls, a, rules, &out_of_range);
     if (removed == -2) {
         removed = SafeCompactExits(tls, a, rules, have_from ? &from : nullptr, &out_of_range, &t_exit_times);
+    }
+    if (rules.trap_system != 0xffffffffu && rules.trap_system == t_from_system) {
+        const int trapped = SafeTrapFilter(tls, rules, &t_exit_times);
+        if (trapped > 0) {
+            g_trap_exits_removed.fetch_add(trapped, std::memory_order_relaxed);
+            removed = (removed > 0 ? removed : 0) + trapped;
+        }
     }
     if (removed > 0) {
         g_exits_removed.fetch_add(removed, std::memory_order_relaxed);
@@ -1259,6 +1314,13 @@ std::uintptr_t* __fastcall HookPathQueryParamsInit(std::uintptr_t* out, std::uin
         }
         q->params = reinterpret_cast<std::uintptr_t>(out);
         q->stamp = info.type == Ftl::kWormhole ? WormholeStamp(fleet) : WarpStamp(info.warp_range);
+        // a trapped fleet (FTL inhibitor) has other paths than the free ones: own stamp
+        std::uint32_t trap_system = 0xffffffffu, trap_to = 0xffffffffu;
+        FleetTrap(fleet, &trap_system, &trap_to);
+        if (trap_system != 0xffffffffu) {
+            std::uint32_t h = (q->stamp ^ (trap_system * 0x9E3779B1u) ^ (trap_to * 0x85EBCA77u)) & 0xffffffu;
+            q->stamp = h != 0 ? h : 1;
+        }
     } else {
         for (QueryStamp& q : t_query_stamps) {
             if (q.params == reinterpret_cast<std::uintptr_t>(out)) q.params = 0;  // reused for another fleet
@@ -2273,6 +2335,7 @@ int SafeCompactWithList(std::uintptr_t tls, const ExitArray& a, const Rules& rul
     int removed = 0;
     __try {
         const std::int64_t r2 = rules.warp_range * rules.warp_range;
+        const bool list_usable = types::BypassUsableBy(list_type, rules.ftl);  // ftl_overhaul_users
         const std::uint32_t* ids = list.ids.data();
         const std::size_t n = list.ids.size();
         int w = 0;
@@ -2283,7 +2346,7 @@ int SafeCompactWithList(std::uintptr_t tls, const ExitArray& a, const Rules& rul
             std::int64_t time = -1;
             if (pos != ids + n && *pos == id) {
                 const std::size_t k = static_cast<std::size_t>(pos - ids);
-                keep = list_own_range || list.d2[k] <= r2;
+                keep = list_usable && (list_own_range || list.d2[k] <= r2);
                 if (keep && rules.warp_speed > 0) time = EdgeTime(list.dist[k], list_type, rules);
                 if (!keep) ++*out_of_range;
             } else {
@@ -3069,6 +3132,41 @@ bool WormholePair(std::uintptr_t x, std::uintptr_t y, std::uint32_t owner, std::
     return false;
 }
 
+// Whether a fleet of type `ftl` may enter / leave through bypass `b` (ftl_overhaul_users; hyperdrive
+// fleets have no drive range for warp nodes). The exit filter already chose the systems; this only
+// keeps BuildFleetRoute from naming a bypass of the pair the fleet cannot use.
+bool PairBypassUsable(std::uintptr_t b, Ftl ftl) {
+    if (b == 0) return false;
+    const std::uintptr_t type = game::BypassType(b);
+    if (!types::BypassUsableBy(type, ftl)) return false;
+    return !(ftl == Ftl::kHyper && types::ClassifyBypassType(type) == types::BypassClass::kWarpNode);
+}
+
+// The game picks the first bypass of X with a link into Y (anchors link everywhere, so a hyperdrive
+// fleet's relay step became an anchor step): the first pair the fleet may use instead.
+bool UsablePair(std::uintptr_t x, std::uintptr_t y, Ftl ftl, std::uintptr_t* entry, std::uintptr_t* exit) {
+    const std::uint32_t y_id = game::SystemId(y);
+    const std::uintptr_t ids = SafeReadPtr(x + 0x670);
+    const int n = static_cast<int>(SafeReadPtr(x + 0x67c) & 0xffffffffu);
+    for (int i = 0; i < n && i < 256 && ids != 0; ++i) {
+        const std::uintptr_t b =
+            game::BypassFromId(static_cast<std::uint32_t>(SafeReadPtr(ids + 4 * static_cast<std::uintptr_t>(i)) & 0xffffffffu));
+        if (b == 0 || (SafeReadPtr(b + 0x68) & 0xff) == 0 || !PairBypassUsable(b, ftl)) continue;
+        const int nl = static_cast<int>(SafeReadPtr(b + 0x4c) & 0xffffffffu);
+        const std::uintptr_t links = SafeReadPtr(b + 0x40);
+        for (int j = 0; j < nl && j < 65536 && links != 0; ++j) {
+            const std::uintptr_t c = game::BypassFromId(
+                static_cast<std::uint32_t>(SafeReadPtr(links + 4 * static_cast<std::uintptr_t>(j)) & 0xffffffffu));
+            if (c == 0 || game::BypassSystemId(c) != y_id || !PairBypassUsable(c, ftl)) continue;
+            *entry = b;
+            *exit = c;
+            return true;
+        }
+    }
+    return false;
+}
+std::atomic<long long> g_pairs_fixed{0};
+
 void __fastcall HookResolvePair(std::uintptr_t x, std::uintptr_t y, std::uintptr_t* entry, std::uintptr_t* exit) {
     const std::uintptr_t fleet = t_route_fleet;
     if (fleet != 0 && x != 0 && y != 0 && entry != nullptr && exit != nullptr &&
@@ -3085,6 +3183,20 @@ void __fastcall HookResolvePair(std::uintptr_t x, std::uintptr_t y, std::uintptr
         g_log_pair.fetch_add(1, std::memory_order_relaxed) < 30) {
     }
     g_orig_resolve_pair(x, y, entry, exit);
+    if (x == 0 || y == 0 || entry == nullptr || exit == nullptr) return;
+    // without a fleet (e.g. the relay lane colour of the map, 0x141066ef0: a lane is "connected" only
+    // if the pair is two relays): the rules of a search without a fleet (hyperspace; a conquest path
+    // of a warp / wormhole country: its rules)
+    const Ftl ftl = fleet != 0 ? types::FleetFtl(fleet).type : (t_conquest.on ? t_conquest.rules.ftl : Ftl::kHyper);
+    if (ftl == Ftl::kWormhole) return;  // its own pair rule above
+    if (PairBypassUsable(*entry, ftl) && PairBypassUsable(*exit, ftl)) return;
+    std::uintptr_t e = 0, x2 = 0;
+    if (!UsablePair(x, y, ftl, &e, &x2)) return;  // none: keep the game's choice
+    [[maybe_unused]] const std::uintptr_t old_entry = *entry;
+    *entry = e;
+    *exit = x2;
+    g_pairs_fixed.fetch_add(1, std::memory_order_relaxed);
+    static std::atomic<int> logs{0};
 }
 
 // ---- Arrival point of wormhole jumps (user decision: inner edge of the system) ----
@@ -3156,13 +3268,16 @@ void SafeSetXY(std::uintptr_t coord, std::int64_t x, std::int64_t y) {
 }
 
 // FTL magnet for bypass jumps (vanilla handles only hyperlane arrivals): the arrival point of a
-// warp / wormhole jump into a system with a hostile magnet is 50 units from the magnet.
+// jump through a bypass with ftl_overhaul_magnetic = yes (any fleet) into a system with a hostile
+// magnet is FTL_MAGNET_DISTANCE from the magnet. Step layout as the movement's step copy: +0x38
+// method (1 bypass), +0x3c entry bypass id.
 void MagnetArrival(std::uintptr_t step, std::uintptr_t out) {
     if ((SafeReadPtr(step + 0x38) & 0xffffffffu) != 1) return;
+    const std::uintptr_t entry = game::BypassFromId(static_cast<std::uint32_t>(SafeReadPtr(step + 0x3c) & 0xffffffffu));
+    if (entry == 0 || !types::BypassMagnetic(game::BypassType(entry))) return;
     const std::uintptr_t fleet = game::FleetFromId(static_cast<std::uint32_t>(SafeReadPtr(step + 0x34) & 0xffffffffu));
     if (fleet == 0) return;
-    const Ftl ftl = types::FleetFtl(fleet).type;
-    if (ftl != Ftl::kWarp && ftl != Ftl::kWormhole) return;
+    [[maybe_unused]] const Ftl ftl = types::FleetFtl(fleet).type;
     const auto system_id = static_cast<std::uint32_t>(SafeReadPtr(out + 0x20) & 0xffffffffu);
     if (system_id == 0xffffffffu) return;
     const auto px = static_cast<std::int64_t>(SafeReadPtr(out + 8));
@@ -3381,28 +3496,18 @@ double SegmentDistanceUnits(const game::Pos& a, const game::Pos& b, const game::
 }
 
 // The inhibitor system that catches the jump from -> to, or 0xffffffff.
-std::uint32_t CatchingInhibitor(std::uintptr_t fleet, std::uintptr_t country, Ftl ftl, std::uint32_t from, std::uint32_t to,
-                                const std::vector<InhibitorSystem>& inh) {
+// One rule for every jump through a bypass with ftl_overhaul_inhibitable = yes (any fleet): the straight
+// line from -> to passes within the catch radius of a hostile inhibitor, and the inhibitor's system is
+// within the reach of the jump (reach > 0: within `reach` of the system `reach_center`; warp: the fleet's
+// jump range from the departure system, own-range types: their range, wormholes: the station's range
+// from the station's system; reach <= 0: no reach limit).
+std::uint32_t CatchingInhibitor(std::uintptr_t fleet, std::uintptr_t country, std::uint32_t from, std::uint32_t to,
+                                const std::vector<InhibitorSystem>& inh, std::uint32_t reach_center, std::int64_t reach) {
     game::Pos a{}, b{};
     if (!game::SystemPositionById(from, &a) || !game::SystemPositionById(to, &b)) return 0xffffffffu;
-    const std::uint32_t owner = static_cast<std::uint32_t>(SafeReadPtr(country + 0x20) & 0xffffffffu);
-    game::Pos station{};
-    bool have_station = false;
-    std::int64_t station_range = 0;
-    if (ftl == Ftl::kWormhole) {
-        const std::int64_t rf = OwnStationRangeIn(from, owner), rt = OwnStationRangeIn(to, owner);
-        if (rf > 0) {
-            station = a;
-            have_station = true;
-            station_range = rf;
-        } else if (rt > 0) {
-            station = b;
-            have_station = true;
-            station_range = rt;
-        }
-        if (!have_station) return 0xffffffffu;
-    }
-    const double range = ftl == Ftl::kWormhole ? static_cast<double>(station_range) / types::kFixedOne : 0;
+    game::Pos c{};
+    const bool limited = reach > 0 && game::SystemPositionById(reach_center, &c);
+    const double reach_units = static_cast<double>(reach) / types::kFixedOne;
     std::uint32_t best = 0xffffffffu;
     double best_ratio = 2;
     std::uint64_t best_hash = 0;
@@ -3413,10 +3518,10 @@ std::uint32_t CatchingInhibitor(std::uintptr_t fleet, std::uintptr_t country, Ft
         if (radius <= 0) continue;
         const double d = SegmentDistanceUnits(a, b, e.pos);
         if (d > radius) continue;
-        if (have_station) {
+        if (limited) {
             const double k = static_cast<double>(types::kFixedOne);
-            const double sx = (station.x - e.pos.x) / k, sy = (station.y - e.pos.y) / k;
-            if (std::sqrt(sx * sx + sy * sy) > range) continue;  // beyond the station's reach: ignored
+            const double rx = (e.pos.x - c.x) / k, ry = (e.pos.y - c.y) / k;
+            if (std::sqrt(rx * rx + ry * ry) > reach_units) continue;  // beyond the jump's reach
         }
         const double ratio = d / radius;
         std::uint64_t h = (base ^ e.system) * 0x9E3779B97F4A7C15ULL;
@@ -3949,6 +4054,88 @@ bool SafeCancelFleetOrders(std::uintptr_t fleet, std::uintptr_t move) {
     }
 }
 
+// The system each fleet came from (its last bypass jump started there): a jump back to it is never
+// caught (as vanilla lets a fleet leave an inhibited system by the hyperlane it came by). Kept by the
+// DLL (simulation thread, the same on every machine); empty after loading a save.
+SRWLOCK g_prev_lock = SRWLOCK_INIT;
+std::unordered_map<std::uint32_t, std::uint32_t> g_prev_system;  // fleet id -> system id
+
+// A fleet in a system with a hostile FTL inhibitor (the inhibitor's own system) may leave through
+// inhibitable bypasses only back to the system it came from — as vanilla hyperlanes. Not trapped when
+// the came-from system is not known (after loading a save, before the first jump) or the owner
+// ignores inhibitors.
+void FleetTrap(std::uintptr_t fleet, std::uint32_t* trap_system, std::uint32_t* trap_to) {
+    *trap_system = 0xffffffffu;
+    *trap_to = 0xffffffffu;
+    if (fleet == 0 || !IsFleetObject(fleet)) return;
+    const auto here = static_cast<std::uint32_t>(SafeReadPtr(fleet + kFleetMove + kMovePos + 0x20) & 0xffffffffu);
+    if (here == 0xffffffffu) return;
+    std::uint32_t came_from = 0xffffffffu;
+    const auto fleet_id = static_cast<std::uint32_t>(SafeReadPtr(fleet + 0x30) & 0xffffffffu);
+    AcquireSRWLockShared(&g_prev_lock);
+    const auto it = g_prev_system.find(fleet_id);
+    if (it != g_prev_system.end()) came_from = it->second;
+    ReleaseSRWLockShared(&g_prev_lock);
+    if (came_from == 0xffffffffu || came_from == here) return;
+    const std::uintptr_t country = game::CountryFromId(game::FleetOwnerId(fleet));
+    if (country == 0 || SafeIgnoresInhibitors(country) || IsMonsterCountry(country)) return;
+    for (const InhibitorSystem& e : InhibitorSystems()) {
+        if (e.system != here) continue;
+        if (HostileInhibitorRadius(e, country) > 0) {
+            *trap_system = here;
+            *trap_to = came_from;
+        }
+        return;
+    }
+}
+
+// Reach of a jump through `bypass` for `fleet` from `from` to `to`: *center = the system the reach is
+// measured from; 0 = no limit.
+std::int64_t JumpReach(std::uintptr_t fleet, std::uintptr_t bypass, std::uint32_t from, std::uint32_t to,
+                       std::uint32_t* center) {
+    *center = from;
+    const std::uintptr_t type = game::BypassType(bypass);
+    const types::BypassClass cls = types::ClassifyBypassType(type);
+    if (cls == types::BypassClass::kWarpOwnRange) return types::BypassOwnRange(type);
+    // a wormhole jump enters through the warp node of the far end (log: "wormhole fleet ... through
+    // bypass ... (ftl_warp_anchor)"), so the fleet's FTL type decides before the node class
+    if (cls == types::BypassClass::kWarpNode && types::FleetFtl(fleet).type != Ftl::kWormhole) {
+        return types::FleetFtl(fleet).warp_range;
+    }
+    if (cls == types::BypassClass::kWormholeStation || types::FleetFtl(fleet).type == Ftl::kWormhole) {
+        const std::uint32_t owner = game::FleetOwnerId(fleet);
+        const std::int64_t rf = OwnStationRangeIn(from, owner);
+        if (rf > 0) return rf;
+        const std::int64_t rt = OwnStationRangeIn(to, owner);
+        if (rt > 0) {
+            *center = to;
+            return rt;
+        }
+    }
+    return 0;
+}
+
+// The bypass a starting jump goes through: the entry bypass of the current step (step copy, method 1),
+// else of the first route step with method 1; 0 if none (hyperlane).
+std::uintptr_t JumpEntryBypass(std::uintptr_t move) {
+    if ((SafeReadPtr(move + kMoveStepMethod) & 0xffffffffu) == 1) {
+        const std::uintptr_t b = game::BypassFromId(static_cast<std::uint32_t>(SafeReadPtr(move + kMoveEntryBypass) & 0xffffffffu));
+        // the step copy may still name the bypass the game first picked for the pair (a hyperdrive
+        // fleet's relay jump showed the target's warp anchor there): only a bypass the fleet may use
+        const std::uintptr_t fleet = SafeReadPtr(move + kMoveFleet);
+        if (b != 0 && (!IsFleetObject(fleet) || PairBypassUsable(b, types::FleetFtl(fleet).type))) return b;
+    }
+    const int count = static_cast<int>(SafeReadPtr(move + kMoveStepCount) & 0xffffffffu);
+    const std::uintptr_t steps = SafeReadPtr(move + kMoveStep);
+    for (int i = 0; i < count && i < 4 && steps != 0; ++i) {
+        const std::uintptr_t s = steps + static_cast<std::uintptr_t>(i) * 0x30;
+        if ((SafeReadPtr(s + 0x28) & 0xffffffffu) == 1) {
+            return game::BypassFromId(static_cast<std::uint32_t>(SafeReadPtr(s + 0x2c) & 0xffffffffu));
+        }
+    }
+    return 0;
+}
+
 std::uintptr_t __fastcall HookStartJump(std::uintptr_t move, std::uintptr_t waypoint, std::uintptr_t a3, std::uintptr_t a4) {
     const std::uintptr_t fleet = SafeReadPtr(move + kMoveFleet);
     std::uint32_t inh_sys = 0xffffffffu, from = 0xffffffffu, to = 0xffffffffu;
@@ -3962,13 +4149,29 @@ std::uintptr_t __fastcall HookStartJump(std::uintptr_t move, std::uintptr_t wayp
     if (waypoint != 0 && IsFleetObject(fleet)) {
         ftl = types::FleetFtl(fleet).type;
         const std::uintptr_t country = game::CountryFromId(game::FleetOwnerId(fleet));
-        if ((ftl == Ftl::kWarp || ftl == Ftl::kWormhole) && country != 0 && !SafeIgnoresInhibitors(country) &&
-            !IsMonsterCountry(country)) {
+        // the bypass of this jump decides (ftl_overhaul_inhibitable), not the fleet's FTL type
+        const std::uintptr_t jump_bypass = JumpEntryBypass(move);
+        from = static_cast<std::uint32_t>(SafeReadPtr(move + kMovePos + 0x20) & 0xffffffffu);
+        to = static_cast<std::uint32_t>(SafeReadPtr(waypoint + 0x20) & 0xffffffffu);
+        const auto fleet_id = static_cast<std::uint32_t>(SafeReadPtr(fleet + 0x30) & 0xffffffffu);
+        std::uint32_t came_from = 0xffffffffu;
+        AcquireSRWLockExclusive(&g_prev_lock);
+        {
+            const auto it = g_prev_system.find(fleet_id);
+            if (it != g_prev_system.end()) came_from = it->second;
+            if (jump_bypass != 0 && from != 0xffffffffu && from != to) g_prev_system[fleet_id] = from;
+            if (g_prev_system.size() > 65536) g_prev_system.clear();
+        }
+        ReleaseSRWLockExclusive(&g_prev_lock);
+        const int inhibit_mode = jump_bypass != 0 ? types::BypassInhibitable(game::BypassType(jump_bypass)) : 0;
+        if (inhibit_mode > 0 && country != 0 &&
+            !SafeIgnoresInhibitors(country) && !IsMonsterCountry(country) && to != came_from) {
             const std::vector<InhibitorSystem> inh = InhibitorSystems();
-            from = static_cast<std::uint32_t>(SafeReadPtr(move + kMovePos + 0x20) & 0xffffffffu);
-            to = static_cast<std::uint32_t>(SafeReadPtr(waypoint + 0x20) & 0xffffffffu);
             if (!inh.empty() && from != to && from != 0xffffffffu && to != 0xffffffffu) {
-                inh_sys = CatchingInhibitor(fleet, country, ftl, from, to, inh);
+                std::uint32_t center = from;
+                // line: no reach limit; reach: the jump's reach (a type without one: as line)
+                const std::int64_t reach = inhibit_mode == 2 ? JumpReach(fleet, jump_bypass, from, to, &center) : 0;
+                inh_sys = CatchingInhibitor(fleet, country, from, to, inh, center, reach);
             }
             static std::atomic<int> diag{0};
         }
@@ -10117,8 +10320,9 @@ void LogStats() {
             g_interior_calls.load(), g_transport_paths.load(), g_threat_sorts.load(), g_border_rescaled.load(), g_inh_catches.load(), g_inh_cancels.load(), g_magnet_pulls.load());
     FTL_LOG("stats: waystation neighbour searches by distance %lld, networks checked by distance %lld, distance lines %lld, wayline draws without hyperlanes %lld",
             g_ws_neighbour_calls.load(), g_ws_connected_calls.load(), g_ws_lines.load(), g_wayline_draws.load());
-    FTL_LOG("stats: script fields ftl_overhaul_* read %lld; inhibitor list rebuilds %lld; localisation values served %lld; path cache entries recomputed (stamp) %lld",
-            g_script_fields.load(), g_inh_rebuilds.load(), g_loc_hits.load(), g_cache_stale.load());
+    FTL_LOG("stats: script fields ftl_overhaul_* read %lld; inhibitor list rebuilds %lld; localisation values served %lld; path cache entries recomputed (stamp) %lld; exits closed by inhibitors (trapped fleets) %lld; route bypass pairs fixed %lld",
+            g_script_fields.load(), g_inh_rebuilds.load(), g_loc_hits.load(), g_cache_stale.load(), g_trap_exits_removed.load(),
+            g_pairs_fixed.load());
     FTL_LOG("stats: neighbours by distance %lld, neighbor_to_system by FTL rules %lld, neighbour updates forced after load %lld",
             g_neighbor_by_distance.load(), g_nts_calls.load(), g_un_forced.load());
     FTL_LOG("stats: searches with FTL rules %lld, vanilla %lld, bypass exits removed %lld, warp flight ticks %lld",

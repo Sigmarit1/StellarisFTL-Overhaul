@@ -1,0 +1,30 @@
+# Stellaris FTL Overhaul: vanilla relay_bypass (4.6.1, common/bypass/00_bypasses.txt), overridden by key.
+# Changed: ftl_overhaul_users = hyper (read by the StellarisFTL DLL): warp and wormhole fleets cannot use
+# hyper relays. Everything else as in vanilla.
+
+relay_bypass = {
+	name = HYPER_RELAY_GALACTIC
+	is_pathfind = yes
+	uses_action = no
+	always_active = yes
+	windup_time = 10
+	winddown_time = 0
+	icon_frame = 30
+	remember_instances = no
+	galactic_map_tooltip_header = HYPER_RELAY_GALACTIC
+	galactic_map_tooltip_desc = HYPER_RELAY_GALACTIC_DESC
+	connection_type = hyper_relay
+	ftl_overhaul_users = hyper	# Stellaris FTL Overhaul: hyperdrive fleets only
+	animation_time = 1
+	ftl_ship_effect = "gateway_ftl_ship_effect_entity"
+	ftl_bypass_effect = "gateway_ftl_bypass_effect_entity"
+
+	country_can_use = {
+		NOT = {
+			is_country_type = synth_queen_convoys
+		}
+	}
+
+	respect_closed_borders = yes
+	block_access_if_hostile = yes
+}

@@ -34,6 +34,9 @@ struct ScriptBypass {
     bool flight = true;
     std::int64_t speed = kFixedOne;   // multiplier of the fleet's warp speed
     bool script_windup = false;
+    int inhibitable = 0;              // ftl_overhaul_inhibitable: 0 no, 1 line, 2 reach
+    bool magnetic = false;            // ftl_overhaul_magnetic: arrivals through it are pulled by FTL magnets
+    std::uint8_t users = 0;           // ftl_overhaul_users: UsersBit mask, 0 = every fleet
 };
 std::unordered_map<std::uintptr_t, ScriptBypass> g_script_bypass;  // bypass type -> fields
 
@@ -275,17 +278,20 @@ FleetFtlInfo FleetFtl(std::uintptr_t fleet) {
     return info;
 }
 
+std::uint8_t ScriptBypassUsers(std::uintptr_t type);  // ftl_overhaul_users without the fast table
+
 namespace {
 // Lock-free fast path: bypass types are few (< 64) and never freed during a game.
 struct FastTypeClass {
     std::atomic<std::uintptr_t> type{0};
     BypassClass cls = BypassClass::kVanilla;
+    std::uint8_t users = 0;
 };
 constexpr int kFastTypes = 64;
 FastTypeClass g_fast_types[kFastTypes];
 std::atomic<int> g_fast_count{0};
 
-void RememberFast(std::uintptr_t type, BypassClass cls) {
+void RememberFast(std::uintptr_t type, BypassClass cls, std::uint8_t users) {
     const int n = g_fast_count.load(std::memory_order_acquire);
     for (int i = 0; i < n; ++i) {
         if (g_fast_types[i].type.load(std::memory_order_acquire) == type) return;
@@ -293,6 +299,7 @@ void RememberFast(std::uintptr_t type, BypassClass cls) {
     // Called under g_bypass_lock (exclusive): single writer.
     if (n < kFastTypes) {
         g_fast_types[n].cls = cls;
+        g_fast_types[n].users = users;
         g_fast_types[n].type.store(type, std::memory_order_release);
         g_fast_count.store(n + 1, std::memory_order_release);
     }
@@ -327,7 +334,7 @@ BypassClass ClassifyBypassType(std::uintptr_t bypass_type) {
     }
     AcquireSRWLockExclusive(&g_bypass_lock);
     g_bypass_cache.emplace(bypass_type, value);
-    RememberFast(bypass_type, value);
+    RememberFast(bypass_type, value, ScriptBypassUsers(bypass_type));
     ReleaseSRWLockExclusive(&g_bypass_lock);
     return value;
 }
@@ -433,6 +440,25 @@ FieldResult SetComponentField(std::uintptr_t tmpl, const char* key, const char* 
     return r;
 }
 
+// "hyper warp wormhole" (words separated by spaces, commas or '_') -> UsersBit mask; -1 = bad value
+static int ParseUsers(const char* value) {
+    if (value == nullptr) return -1;
+    int mask = 0;
+    const char* p = value;
+    while (*p) {
+        while (*p == ' ' || *p == ',' || *p == '_' || *p == '	') ++p;
+        const char* s = p;
+        while (*p && *p != ' ' && *p != ',' && *p != '_' && *p != '	') ++p;
+        const std::size_t len = static_cast<std::size_t>(p - s);
+        if (len == 0) break;
+        if (len == 5 && std::strncmp(s, "hyper", 5) == 0) mask |= UsersBit(Ftl::kHyper);
+        else if (len == 4 && std::strncmp(s, "warp", 4) == 0) mask |= UsersBit(Ftl::kWarp);
+        else if (len == 8 && std::strncmp(s, "wormhole", 8) == 0) mask |= UsersBit(Ftl::kWormhole);
+        else return -1;
+    }
+    return mask > 0 ? mask : -1;
+}
+
 FieldResult SetBypassField(std::uintptr_t type, const char* key, const char* value) {
     if (key == nullptr || std::strncmp(key, "ftl_overhaul_", 13) != 0) return FieldResult::kNotOurs;
     g_fields_version.fetch_add(1, std::memory_order_relaxed);
@@ -453,6 +479,18 @@ FieldResult SetBypassField(std::uintptr_t type, const char* key, const char* val
         if (value != nullptr && std::strcmp(value, "script") == 0) f.script_windup = true;
         else if (value != nullptr && std::strcmp(value, "distance") == 0) f.script_windup = false;
         else r = FieldResult::kBadValue;
+    } else if (std::strcmp(k, "inhibitable") == 0) {
+        if (value != nullptr && std::strcmp(value, "no") == 0) f.inhibitable = 0;
+        else if (value != nullptr && std::strcmp(value, "line") == 0) f.inhibitable = 1;
+        else if (value != nullptr && (std::strcmp(value, "reach") == 0 || std::strcmp(value, "yes") == 0)) f.inhibitable = 2;
+        else r = FieldResult::kBadValue;
+    } else if (std::strcmp(k, "magnetic") == 0) {
+        if (value != nullptr && std::strcmp(value, "yes") == 0) f.magnetic = true;
+        else if (value != nullptr && std::strcmp(value, "no") == 0) f.magnetic = false;
+        else r = FieldResult::kBadValue;
+    } else if (std::strcmp(k, "users") == 0) {
+        const int m = ParseUsers(value);
+        if (m > 0) f.users = static_cast<std::uint8_t>(m); else r = FieldResult::kBadValue;
     } else {
         r = FieldResult::kUnknownKey;
     }
@@ -475,6 +513,17 @@ std::int64_t BypassOwnRange(std::uintptr_t type) { return BypassFields(type).ran
 bool BypassFlight(std::uintptr_t type) { return BypassFields(type).flight; }
 std::int64_t BypassSpeedMult(std::uintptr_t type) { return BypassFields(type).speed; }
 bool BypassScriptWindup(std::uintptr_t type) { return BypassFields(type).script_windup; }
+int BypassInhibitable(std::uintptr_t type) { return type != 0 ? BypassFields(type).inhibitable : 0; }
+bool BypassMagnetic(std::uintptr_t type) { return type != 0 && BypassFields(type).magnetic; }
+std::uint8_t ScriptBypassUsers(std::uintptr_t type) { return type != 0 ? BypassFields(type).users : 0; }
+std::uint8_t BypassUsers(std::uintptr_t type) {
+    if (type == 0) return 0;
+    const int n = g_fast_count.load(std::memory_order_acquire);
+    for (int i = 0; i < n; ++i) {
+        if (g_fast_types[i].type.load(std::memory_order_acquire) == type) return g_fast_types[i].users;
+    }
+    return ScriptBypassUsers(type);
+}
 bool WarpFlies(std::uintptr_t type) { return IsWarpFlight(ClassifyBypassType(type)) && BypassFlight(type); }
 
 std::int64_t ShipWormholeGeneratorRange(std::uintptr_t ship) {

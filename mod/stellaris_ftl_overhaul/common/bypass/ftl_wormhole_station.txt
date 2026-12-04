@@ -20,6 +20,10 @@ ftl_wormhole_station = {
 	galactic_map_tooltip_header = ftl_wormhole_station_BYPASS
 	galactic_map_tooltip_desc = ftl_wormhole_station_BYPASS_DESC
 	connection_type = wormhole
+	# StellarisFTL DLL: jumps through this bypass are caught by FTL inhibitors / arrivals are pulled by FTL magnets
+	ftl_overhaul_users = wormhole	# hyper / warp / wormhole; no key = every fleet
+	ftl_overhaul_inhibitable = reach	# no / line / reach
+	ftl_overhaul_magnetic = yes
 	animation_time = 1
 	ftl_ship_effect = "ftl_overhaul_wormhole_ship_effect_entity"
 	ftl_bypass_effect = "ftl_overhaul_wormhole_bypass_effect_entity"
