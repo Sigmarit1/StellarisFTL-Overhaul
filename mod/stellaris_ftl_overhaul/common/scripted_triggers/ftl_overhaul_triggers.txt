@@ -238,3 +238,26 @@ ftl_frontier_by_distance = {
 		}
 	}
 }
+
+# Country: has the drive technology of tier $TIER$ (1 / 2 / 3) of its own FTL branch - tech_warp_drive_N
+# (flag ftl_type_warp), tech_wormhole_generation_N (ftl_type_wormhole), otherwise tech_hyper_drive_N.
+# Used by the drive rewards of the copied vanilla events.
+ftl_overhaul_has_drive_tech = {
+	OR = {
+		AND = {
+			has_country_flag = ftl_type_warp
+			has_technology = tech_warp_drive_$TIER$
+		}
+		AND = {
+			has_country_flag = ftl_type_wormhole
+			has_technology = tech_wormhole_generation_$TIER$
+		}
+		AND = {
+			NOR = {
+				has_country_flag = ftl_type_warp
+				has_country_flag = ftl_type_wormhole
+			}
+			has_technology = tech_hyper_drive_$TIER$
+		}
+	}
+}

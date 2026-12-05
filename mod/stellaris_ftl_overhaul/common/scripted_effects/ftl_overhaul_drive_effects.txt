@@ -1,0 +1,38 @@
+# Stellaris FTL Overhaul: drive technology rewards by the empire's FTL branch (country scope).
+# Vanilla rewards that hand out tech_hyper_drive_N give a warp / wormhole empire the technology of the
+# same tier of its own branch instead (copies of the vanilla files in this mod).
+# TIER = 1 / 2 / 3: tech_warp_drive_N (country flag ftl_type_warp), tech_wormhole_generation_N
+# (ftl_type_wormhole), otherwise tech_hyper_drive_N.
+
+# research option of the own drive technology of tier $TIER$
+ftl_overhaul_drive_option_effect = {
+	if = {
+		limit = { has_country_flag = ftl_type_warp }
+		add_research_option = tech_warp_drive_$TIER$
+	}
+	else_if = {
+		limit = { has_country_flag = ftl_type_wormhole }
+		add_research_option = tech_wormhole_generation_$TIER$
+	}
+	else = {
+		add_research_option = tech_hyper_drive_$TIER$
+	}
+}
+
+# research option + $PROGRESS$ (0..1) of the own drive technology of tier $TIER$
+ftl_overhaul_drive_option_progress_effect = {
+	if = {
+		limit = { has_country_flag = ftl_type_warp }
+		add_research_option = tech_warp_drive_$TIER$
+		add_tech_progress = { tech = tech_warp_drive_$TIER$ progress = $PROGRESS$ }
+	}
+	else_if = {
+		limit = { has_country_flag = ftl_type_wormhole }
+		add_research_option = tech_wormhole_generation_$TIER$
+		add_tech_progress = { tech = tech_wormhole_generation_$TIER$ progress = $PROGRESS$ }
+	}
+	else = {
+		add_research_option = tech_hyper_drive_$TIER$
+		add_tech_progress = { tech = tech_hyper_drive_$TIER$ progress = $PROGRESS$ }
+	}
+}

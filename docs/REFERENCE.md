@@ -305,6 +305,13 @@ Give every used key a fallback in your yml (`FTLO_VAL_...: "?"`) — shown when 
 update.
 
 **Objects overridden by key:**
+- drive rewards of warp / wormhole countries (`events/000_000_ftl_overhaul_drive_rewards.txt`, events by id —
+  the first one loaded wins, hence the name): `game_start.1` ("Eager Explorers": the `tech_hyper_drive_1` option only
+  for hyperspace countries), `origin.220` (Scion gift), `over.60` (Yuht Jabbardeeni cache), `astral_planes.2200`
+  (hyperspace specialty); by key (`zz_` files, the last one wins): `stormbound_final_reward`, `exploration_rewards_4`
+  / `_7`. A warp / wormhole country gets its own drive technology of the same tier (`tech_warp_drive_N` /
+  `tech_wormhole_generation_N`) instead of `tech_hyper_drive_N`; the anomaly "Infestation" (`anomaly.6810` / `6820`)
+  still gives a hyperdrive;
 - `tech_hyper_drive_1` — not a start technology of warp / wormhole countries and not offered to
   them (only reverse engineering gives it);
 - `tech_ftl_inhibitor` — no prerequisite `tech_hyper_drive_1`; unlocks the inhibitor building;

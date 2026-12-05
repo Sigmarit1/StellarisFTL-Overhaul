@@ -1,0 +1,27 @@
+# Stellaris FTL Overhaul: vanilla exploration focus rewards 4 and 7 (4.6.1, common/country_focus/focus_rewards/
+# 00_exploration_focus_rewards.txt) overridden by key (zz_ name: loaded last).
+# Changed: the research option is the drive technology of tier 2 / 3 of the empire's own FTL branch.
+
+exploration_rewards_4 = {
+	category = exploration
+	cost = 90
+	mode = left
+
+	on_success = {
+		# Stellaris FTL Overhaul: the drive technology of the empire's own FTL branch
+		ftl_overhaul_drive_option_effect = { TIER = 2 }
+		create_focus_reward_message = { CATEGORY = EXPLORATION }
+	}
+}
+
+exploration_rewards_7 = {
+	category = exploration
+	cost = 135
+	mode = right
+
+	on_success = {
+		# Stellaris FTL Overhaul: the drive technology of the empire's own FTL branch
+		ftl_overhaul_drive_option_effect = { TIER = 3 }
+		create_focus_reward_message = { CATEGORY = EXPLORATION }
+	}
+}
