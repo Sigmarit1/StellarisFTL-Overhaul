@@ -303,7 +303,8 @@ Give every used key a fallback in your yml (`FTLO_VAL_...: "?"`) — shown when 
   the first one loaded wins, hence the name): `game_start.1` ("Eager Explorers": the option of
   the own drive technology 1 for every eager explorer; `tech_warp_drive_1` / `tech_wormhole_generation_1` are not start
   technologies of eager explorers), `origin.220` (Scion gift), `over.60` (Yuht Jabbardeeni cache), `astral_planes.2200`
-  (hyperspace specialty); by key (`zz_` files, the last one wins): `stormbound_final_reward`, `exploration_rewards_4`
+  (hyperspace specialty), `story.1`–`story.7` (first contact report, egalitarian option), `grand_archive.8005` (Grand
+  Archive); by key (`zz_` files, the last one wins): `stormbound_final_reward`, `exploration_rewards_4`
   / `_7`. A warp / wormhole country gets its own drive technology of the same tier (`tech_warp_drive_N` /
   `tech_wormhole_generation_N`) instead of `tech_hyper_drive_N`; the anomaly "Infestation" (`anomaly.6810` / `6820`)
   still gives a hyperdrive;

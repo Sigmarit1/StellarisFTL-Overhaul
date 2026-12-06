@@ -36,3 +36,19 @@ ftl_overhaul_drive_option_progress_effect = {
 		add_tech_progress = { tech = tech_hyper_drive_$TIER$ progress = $PROGRESS$ }
 	}
 }
+
+# vanilla add_tech_option_or_research_effect for the own drive technology of tier $TIER$ (research option +
+# $PROGRESS$, or research points of $CATEGORY$ if the country has it / cannot research it)
+ftl_overhaul_drive_tech_option_or_research_effect = {
+	if = {
+		limit = { has_country_flag = ftl_type_warp }
+		add_tech_option_or_research_effect = { TECH = tech_warp_drive_$TIER$ PROGRESS = $PROGRESS$ CATEGORY = $CATEGORY$ }
+	}
+	else_if = {
+		limit = { has_country_flag = ftl_type_wormhole }
+		add_tech_option_or_research_effect = { TECH = tech_wormhole_generation_$TIER$ PROGRESS = $PROGRESS$ CATEGORY = $CATEGORY$ }
+	}
+	else = {
+		add_tech_option_or_research_effect = { TECH = tech_hyper_drive_$TIER$ PROGRESS = $PROGRESS$ CATEGORY = $CATEGORY$ }
+	}
+}
