@@ -18,7 +18,11 @@ tech_warp_drive_1 = {
 	tier = 0
 	category = { particles }
 	start_tech = yes
-	starting_potential = { has_country_flag = ftl_type_warp }
+	# eager explorers start with the Subspace Drive and get this technology as an option (game_start.1)
+	starting_potential = {
+		has_country_flag = ftl_type_warp
+		is_eager_explorer_empire = no
+	}
 	is_reverse_engineerable = no
 	# Like vanilla tech_hyper_drive_1: no base weight (a zero one makes research_all_technologies
 	# skip the tech), almost certain option for its own FTL type if missing, never for the others
@@ -89,7 +93,11 @@ tech_wormhole_generation_1 = {
 	tier = 0
 	category = { particles }
 	start_tech = yes
-	starting_potential = { has_country_flag = ftl_type_wormhole }
+	# eager explorers start with the Subspace Drive and get this technology as an option (game_start.1)
+	starting_potential = {
+		has_country_flag = ftl_type_wormhole
+		is_eager_explorer_empire = no
+	}
 	is_reverse_engineerable = no
 	# Like vanilla tech_hyper_drive_1: no base weight (a zero one makes research_all_technologies
 	# skip the tech), almost certain option for its own FTL type if missing, never for the others

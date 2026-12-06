@@ -28,7 +28,7 @@ utility_component_template = {
 	power = 0
 
 	ftl_inhibitor = yes
-	ftl_overhaul_inhibitor_radius = 50
+	ftl_overhaul_inhibitor_radius = 35
 
 	hostile_aura = {
 		name = "aura_starbase_ftl_inhibitor"

@@ -199,22 +199,6 @@ ftl_borders_by_distance = {
 	}
 	is_neighbor_of = $COUNTRY$
 }
-# System scope: COUNTRY owns a system within 90 units (NFTLOverhaul NEIGHBOR_DISTANCE) of this system,
-# and COUNTRY or this system's owner uses warp / wormholes.
-ftl_system_near_country_by_distance = {
-	OR = {
-		$COUNTRY$ = { ftl_waystations_by_distance = yes }
-		AND = {
-			exists = owner
-			owner = { ftl_waystations_by_distance = yes }
-		}
-	}
-	$COUNTRY$ = {
-		any_system_within_border = {
-			distance = { source = prevprev type = euclidean max_distance <= 90 }
-		}
-	}
-}
 # System scope: a frontier system of the warp / wormhole country COUNTRY (instead of a hyperlane
 # bottleneck): a not friendly regular empire owns a system within 100 units.
 ftl_frontier_by_distance = {

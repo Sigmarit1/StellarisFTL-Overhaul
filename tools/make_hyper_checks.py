@@ -1,10 +1,11 @@
 """Stellaris FTL Overhaul: mod copies of vanilla files whose "hyperlane only" checks get a by-distance
 alternative for warp / wormhole empires (user decision 2026-12-04, groups A and B of the survey):
  - opinion_encroaching_borders (xenophobe fallen empires dislike bordering empires);
- - fallen_empire_cleanse_border_worlds_effect (border worlds destroyed after a fallen empire's demand);
  - fallen_empires.3 (demand "abandon colonies nearby") and fallen_empires.10 (contact when bordering);
  - AI weights of decision_starfire_cannon and deep_space_citadel_0 (bottleneck systems).
 Hyperspace empires keep the vanilla checks (the alternatives need a warp / wormhole country).
+The border worlds a fallen empire destroys after its demand (fallen_empire_cleanse_border_worlds_effect) stay
+vanilla: only systems with a hyperlane to the fallen empire (user decision 2026-12-06).
 Same file names as vanilla (the copy replaces the vanilla file). The copies are Paradox content:
 gitignored; run after a checkout and after game updates. Usage: make_hyper_checks.py [Stellaris folder]"""
 import sys
@@ -35,12 +36,6 @@ patch("common/opinion_modifiers/01_personality_opinions.txt", [(
     "\t\t\t\tOR = {\n\t\t\t\t\tany_system_within_border = {\n\t\t\t\t\t\thas_hyperlane_to = root\n\t\t\t\t\t}\n"
     "\t\t\t\t\t# Stellaris FTL Overhaul: borders by distance (warp / wormhole)\n"
     "\t\t\t\t\tftl_borders_by_distance = { COUNTRY = root }\n\t\t\t\t}\n", 1)])
-
-patch("common/scripted_effects/fallen_empire_scripted_effects.txt", [(
-    "has_hyperlane_to = event_target:fallen_empire_humiliator\n",
-    "OR = {\n\thas_hyperlane_to = event_target:fallen_empire_humiliator\n"
-    "\t# Stellaris FTL Overhaul: near by distance (warp / wormhole)\n"
-    "\tftl_system_near_country_by_distance = { COUNTRY = event_target:fallen_empire_humiliator }\n}\n", 4)])
 
 patch("events/fallen_empire_events.txt", [
     ("\t\t\t\t\tany_system_within_border = {\n\t\t\t\t\t\troot.owner = {\n\t\t\t\t\t\t\tany_system_within_border = {\n"

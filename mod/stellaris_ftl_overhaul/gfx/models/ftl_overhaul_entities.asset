@@ -26,6 +26,8 @@ entity = {
 	scale = 1
 }
 
+# Effect events here are at time 0 (2026-12-06): the effects are placed in space by the StellarisFTL DLL and
+# delayed events (0.3 / 0.5 s) seemed not to fire there (the fast spinning wormhole was missing).
 # Wormhole (1.9): rings at the wormhole station while ships jump through it
 # (ftl_bypass_effect of the bypass ftl_wormhole_station).
 entity = {
@@ -42,12 +44,12 @@ entity = {
 	state = { name = "idle" animation = "idle" }
 	state = { name = "jump_out" animation = "open" state_time = 6.0 looping = no next_state = "close"
 		event = { time = 0.0 particle = "wormhole_open_particle" keep_particle = no trigger_once = yes }
-		event = { time = 0.5 particle = "wormhole_active_effect" keep_particle = no trigger_once = yes }
+		event = { time = 0.0 particle = "wormhole_active_effect" keep_particle = no trigger_once = yes }
 		event = { trigger_once = yes sound = { soundeffect = "ftl_wormhole_incoming_ship" } }
 	}
 	state = { name = "jump_in" animation = "open" state_time = 6.0 looping = no next_state = "close"
 		event = { time = 0.0 particle = "wormhole_open_particle" keep_particle = no trigger_once = yes }
-		event = { time = 0.5 particle = "wormhole_active_effect" keep_particle = no trigger_once = yes }
+		event = { time = 0.0 particle = "wormhole_active_effect" keep_particle = no trigger_once = yes }
 		event = { trigger_once = yes sound = { soundeffect = "ftl_wormhole_incoming_ship" } }
 	}
 	state = { name = "close" animation = "close" state_time = 2.0 looping = no }
@@ -69,10 +71,10 @@ entity = {
 	default_state = "idle"
 	state = { name = "idle" }
 	state = { name = "jump_out" state_time = 6.0 looping = no
-		event = { time = 0.3 node = "effect_locator" particle = "wormhole_idle_particle" keep_particle = yes trigger_once = yes }
+		event = { time = 0.0 node = "effect_locator" particle = "wormhole_idle_particle" keep_particle = yes trigger_once = yes }
 	}
 	state = { name = "jump_in" state_time = 6.0 looping = no
-		event = { time = 0.3 node = "effect_locator" particle = "wormhole_idle_particle" keep_particle = yes trigger_once = yes }
+		event = { time = 0.0 node = "effect_locator" particle = "wormhole_idle_particle" keep_particle = yes trigger_once = yes }
 	}
 	scale = 8.0
 	game_data = {
@@ -102,5 +104,103 @@ entity = {
 		start_event = { particle = "wormhole_active_effect" }
 		event = { trigger_once = yes sound = { soundeffect = "ftl_wormhole_close_ship" } }
 	}
+	scale = 1
+}
+
+# Wormhole jump at the end without a station (an anchor end: from / into a system without the
+# fleet's station). TEST 2026-12-05 (two variants in one run, the user picks):
+#   jump_out (leaving a system without a station): wormhole_active_effect alone (entity scale 10), 2 s;
+#   jump_in (arriving in a system without a station): the station's 1.9 rings, short (open 1.2 s, close
+#   0.8 s = 2 s) with wormhole_open_particle + wormhole_active_effect, no lingering wormhole body.
+#   Both 2 s (user 2026-12-06: 1.5 s was a bit short).
+# The StellarisFTL DLL attaches it to the first ship of the jumping fleet (attached, it keeps its own
+# scale) - once per fleet and jump; the ships themselves get ftl_overhaul_wormhole_silent_ship_entity.
+entity = {
+	name = "ftl_overhaul_wormhole_far_end_effect_entity"
+	pdxmesh = "ftl_overhaul_wormhole_rings_mesh"
+	default_state = "idle"
+	state = { name = "idle" animation = "idle" }
+	state = { name = "jump_out" state_time = 2.0 looping = no
+		event = { time = 0.0 particle = "wormhole_active_effect" keep_particle = no trigger_once = yes }
+		event = { trigger_once = yes sound = { soundeffect = "ftl_wormhole_close_ship" } }
+	}
+	state = { name = "jump_in" animation = "open" state_time = 1.2 looping = no next_state = "close"
+		event = { time = 0.0 particle = "wormhole_open_particle" keep_particle = no trigger_once = yes }
+		event = { time = 0.0 particle = "wormhole_active_effect" keep_particle = no trigger_once = yes }
+		event = { trigger_once = yes sound = { soundeffect = "ftl_wormhole_incoming_ship" } }
+	}
+	state = { name = "close" animation = "close" state_time = 0.8 looping = no }
+	scale = 10.0
+	game_data = {
+		uv_animation_speed = -0.05
+		uv_animation_direction = { 0.4 0.4 }
+		bloom_factor = 0.8
+	}
+}
+
+# The wormhole body at the end of a jump without a station (user 2026-12-06): as the station's body
+# (ftl_overhaul_wormhole_body_entity: the vanilla natural wormhole rings mesh with its UV-animated texture and
+# the idle particle), short: it lets the ships out / in and collapses at once (2 s, user 2026-12-06; was 10 s). Placed in space by the StellarisFTL DLL together with
+# ftl_overhaul_wormhole_far_end_effect_entity (scale 8 x 0.3).
+entity = {
+	name = "ftl_overhaul_wormhole_far_end_body_entity"
+	pdxmesh = "wormhole_rings_mesh"
+	default_state = "idle"
+	state = { name = "idle" }
+	state = { name = "jump_out" state_time = 2.0 looping = no
+		event = { time = 0.0 node = "effect_locator" particle = "wormhole_idle_particle" keep_particle = yes trigger_once = yes }
+	}
+	state = { name = "jump_in" state_time = 2.0 looping = no
+		event = { time = 0.0 node = "effect_locator" particle = "wormhole_idle_particle" keep_particle = yes trigger_once = yes }
+	}
+	scale = 8.0
+	game_data = {
+		uv_animation_speed = -0.05
+		uv_animation_direction = { 0.4 0.4 }
+		bloom_factor = 0.8
+	}
+}
+
+# The stretched ring of the vanilla natural wormhole (natural_wormhole_stretched_ring_entity: attached to the
+# wormhole body with scale 1, so the same size as the body), so that our wormhole looks almost like a natural one
+# (user 2026-12-06). One-shot effects get no attached entities: the StellarisFTL DLL places it as a separate
+# entity at the same point and scale as the wormhole body (8 x 0.3).
+# At a station: lives as long as the station's wormhole body (6 s).
+entity = {
+	name = "ftl_overhaul_wormhole_stretched_ring_entity"
+	pdxmesh = "wormhole_stretched_ring_mesh"
+	default_state = "idle"
+	state = { name = "idle" }
+	state = { name = "jump_out" state_time = 6.0 looping = no }
+	state = { name = "jump_in" state_time = 6.0 looping = no }
+	scale = 8.0
+	game_data = {
+		uv_animation_speed = -0.05
+		uv_animation_direction = { 0.2 0.2 }
+	}
+}
+
+# The same at the end of a jump without a station: as short as the wormhole body there (2 s).
+entity = {
+	name = "ftl_overhaul_wormhole_far_end_stretched_ring_entity"
+	pdxmesh = "wormhole_stretched_ring_mesh"
+	default_state = "idle"
+	state = { name = "idle" }
+	state = { name = "jump_out" state_time = 2.0 looping = no }
+	state = { name = "jump_in" state_time = 2.0 looping = no }
+	scale = 8.0
+	game_data = {
+		uv_animation_speed = -0.05
+		uv_animation_direction = { 0.2 0.2 }
+	}
+}
+
+# Ship jump effect at the end without a station: nothing (the wormhole above replaces the flash).
+entity = {
+	name = "ftl_overhaul_wormhole_silent_ship_entity"
+	default_state = "idle"
+	state = { name = "idle" }
+	state = { name = "jump_in" state_time = 0.1 looping = no }
+	state = { name = "jump_out" state_time = 0.1 looping = no }
 	scale = 1
 }

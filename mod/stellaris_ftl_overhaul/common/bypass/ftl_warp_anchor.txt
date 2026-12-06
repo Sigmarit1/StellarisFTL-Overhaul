@@ -27,6 +27,12 @@ ftl_warp_anchor = {
 	# wind up / wind down: the StellarisFTL DLL replaces the hyperlane windup entity by it.
 	ftl_ship_effect = "ftl_overhaul_warp_ship_effect_entity"
 
+	# Who knows the anchors is decided by the StellarisFTL DLL (CountryKnowsBypass): warp / wormhole countries
+	# (ftl_type_warp / ftl_type_wormhole), countries with tech_warp_drive_1..3 / tech_wormhole_generation_1..3 /
+	# tech_subspace_drive, and countries with the flag ftl_knows_warp_anchors (other mods set it for their own
+	# technologies). No prerequisites here (removed 2026-12-06): they would also have to list other mods'
+	# technologies.
+
 	country_can_use = {
 		always = yes
 	}

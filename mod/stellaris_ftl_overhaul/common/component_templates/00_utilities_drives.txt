@@ -2,6 +2,8 @@
 # Changed: BIO_DRIVE (a hyperdrive that needs no technology) is not available to warp /
 # wormhole empires (country flags ftl_type_warp / ftl_type_wormhole, set by the StellarisFTL
 # DLL). Hyperdrives stay tied to their technologies (an empire's FTL branch = its start tech).
+# SUBSPACE_DRIVE (eager explorers' start drive): a very slow warp drive for every FTL type; warp /
+# wormhole empires get copies (FTL_SUBSPACE_WARP_DRIVE / _WORMHOLE_DRIVE) that upgrade to their own drive 1.
 # Icons set here are the ones show in the actual slot.
 
 @cost1 = 5
@@ -75,24 +77,144 @@ utility_component_template = {
 			is_ship_class = shipclass_transport
 			is_arkship_ship = yes
 		}
+		# Stellaris FTL Overhaul: warp / wormhole empires use FTL_SUBSPACE_WARP_DRIVE /
+		# FTL_SUBSPACE_WORMHOLE_DRIVE (they upgrade to the empire's own drive); explorer vessels keep this one
+		OR = {
+			is_eager_explorer_ship = yes
+			from = { NOR = { has_country_flag = ftl_type_warp has_country_flag = ftl_type_wormhole } }
+		}
 	}
 
 	show_tech_unlock_if = {
 		country_uses_bio_ships = no
+		NOR = { has_country_flag = ftl_type_warp has_country_flag = ftl_type_wormhole }
 	}
 
-	ftl = no
-	jumpdrive = yes
-	ship_modifier = {
-		ship_jumpdrive_cooldown_mult = -0.25
-		ship_ftl_jumpdrive_range_mult = -0.50
-	}
+	# Stellaris FTL Overhaul (user decision 2026-12-05): the eager explorers' start drive of every FTL type is
+	# a very slow warp drive (no hyperlanes, no jump order); they research their own drive technology later
+	# (game_start.1 gives the option). Vanilla: ftl = no, jumpdrive = yes, jump range -50 %, cooldown -25 %.
+	ftl = yes
+	ftl_overhaul_type = warp
+	ftl_overhaul_range = 80
+	ftl_overhaul_speed = 0.2
+	ftl_overhaul_windup = 2.0
+	ftl_overhaul_winddown = 0.5
 	prerequisites = { "tech_subspace_drive" }
 	ai_weight = {
 		weight = 1
+		# Stellaris FTL Overhaul: any drive of the empire's own type is preferred once researched
+		modifier = {
+			factor = 0.1
+		}
 	}
 	component_set = "ftl_components"
 	upgrades_to = "HYPER_DRIVE_1"
+}
+
+# Stellaris FTL Overhaul: the Subspace Drive of warp eager explorers (the same drive, a separate
+# key so that it upgrades to the empire's own drive 1: WARP_DRIVE_1). Explorer vessels keep SUBSPACE_DRIVE
+# (their global design requires it; no drive upgrades them).
+utility_component_template = {
+	key = "FTL_SUBSPACE_WARP_DRIVE"
+	size = small
+	icon = "GFX_ship_part_subspace_drive"
+	icon_frame = 1
+
+	power = @power0
+	resources = {
+		category = ship_components
+		cost = {
+			alloys = @cost1
+		}
+	}
+
+	potential = {
+		is_eager_explorer_ship = no
+		from = { has_country_flag = ftl_type_warp }
+		OR = {
+			is_ship_class = shipclass_military
+			is_ship_class = shipclass_transport
+			is_arkship_ship = yes
+		}
+	}
+
+	show_tech_unlock_if = {
+		country_uses_bio_ships = no
+		has_country_flag = ftl_type_warp
+	}
+
+	# Stellaris FTL Overhaul (user decision 2026-12-05): the eager explorers' start drive of every FTL type is
+	# a very slow warp drive (no hyperlanes, no jump order); they research their own drive technology later
+	# (game_start.1 gives the option). Vanilla: ftl = no, jumpdrive = yes, jump range -50 %, cooldown -25 %.
+	ftl = yes
+	ftl_overhaul_type = warp
+	ftl_overhaul_range = 80
+	ftl_overhaul_speed = 0.2
+	ftl_overhaul_windup = 2.0
+	ftl_overhaul_winddown = 0.5
+	prerequisites = { "tech_subspace_drive" }
+	ai_weight = {
+		weight = 1
+		# Stellaris FTL Overhaul: any drive of the empire's own type is preferred once researched
+		modifier = {
+			factor = 0.1
+		}
+	}
+	component_set = "ftl_components"
+	upgrades_to = "WARP_DRIVE_1"
+}
+
+# Stellaris FTL Overhaul: the Subspace Drive of wormhole eager explorers (the same drive, a separate
+# key so that it upgrades to the empire's own drive 1: WORMHOLE_DRIVE). Explorer vessels keep SUBSPACE_DRIVE
+# (their global design requires it; no drive upgrades them).
+utility_component_template = {
+	key = "FTL_SUBSPACE_WORMHOLE_DRIVE"
+	size = small
+	icon = "GFX_ship_part_subspace_drive"
+	icon_frame = 1
+
+	power = @power0
+	resources = {
+		category = ship_components
+		cost = {
+			alloys = @cost1
+		}
+	}
+
+	potential = {
+		is_eager_explorer_ship = no
+		from = { has_country_flag = ftl_type_wormhole }
+		OR = {
+			is_ship_class = shipclass_military
+			is_ship_class = shipclass_transport
+			is_arkship_ship = yes
+		}
+	}
+
+	show_tech_unlock_if = {
+		country_uses_bio_ships = no
+		has_country_flag = ftl_type_wormhole
+	}
+
+	# Stellaris FTL Overhaul (user decision 2026-12-05): the eager explorers' start drive of every FTL type is
+	# a very slow warp drive (no hyperlanes, no jump order); they research their own drive technology later
+	# (game_start.1 gives the option). Vanilla: ftl = no, jumpdrive = yes, jump range -50 %, cooldown -25 %.
+	ftl = yes
+	ftl_overhaul_type = warp
+	ftl_overhaul_range = 80
+	ftl_overhaul_speed = 0.2
+	ftl_overhaul_windup = 2.0
+	ftl_overhaul_winddown = 0.5
+	prerequisites = { "tech_subspace_drive" }
+	ai_weight = {
+		weight = 1
+		# Stellaris FTL Overhaul: any drive of the empire's own type is preferred once researched
+		modifier = {
+			factor = 0.1
+		}
+	}
+	component_set = "ftl_components"
+	upgrades_to = "WORMHOLE_DRIVE"
 }
 
 

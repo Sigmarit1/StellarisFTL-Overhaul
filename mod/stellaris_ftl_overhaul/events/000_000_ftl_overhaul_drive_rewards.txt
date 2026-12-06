@@ -2,8 +2,9 @@
 # For duplicate event ids the game keeps the first one loaded (eventmanager.cpp, 0x140528650: the later
 # one is dropped with "an event with id [...] already exists!" in error.log), so this file is named to
 # load before the vanilla files. Changes are marked "Stellaris FTL Overhaul":
-#  - game_start.1 (events/game_start.txt), section "Eager Explorers": the tech_hyper_drive_1 option only for
-#    hyperspace empires (warp / wormhole eager explorers start with their own drive technology);
+#  - game_start.1 (events/game_start.txt), section "Eager Explorers": the option of the drive technology 1 of
+#    the empire's own FTL branch instead of tech_hyper_drive_1 (all eager explorers start with the Subspace
+#    Drive, a very slow warp drive, and research their own drive later);
 #  - origin.220 (events/origin_events_1.txt, Scion propulsion gift): own drive tier 1 / 2 / 3;
 #  - over.60 (events/megastructure_events_1.txt, Yuht Jabbardeeni cache): own drive tier 2 / 3;
 #  - astral_planes.2200 (events/astral_planes_events.txt, hyperspace specialty): own drive tier 2.
@@ -539,11 +540,9 @@ event = {
 				is_eager_explorer_empire = yes
 			}
 			low_tech_start_add_research_options_effect = yes
-			# Stellaris FTL Overhaul: warp / wormhole empires start with their own drive technology
-			if = {
-				limit = { NOR = { has_country_flag = ftl_type_warp has_country_flag = ftl_type_wormhole } }
-				add_research_option = tech_hyper_drive_1
-			}
+			# Stellaris FTL Overhaul: every eager explorer starts with the Subspace Drive (a very slow warp
+			# drive) and gets the option of the drive technology 1 of its own FTL branch
+			ftl_overhaul_drive_option_effect = { TIER = 1 }
 		}
 
 		# Cybernetic Creed

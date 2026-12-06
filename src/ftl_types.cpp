@@ -346,12 +346,6 @@ struct ModDefineRule {
 };
 const ModDefineRule kModDefines[static_cast<int>(ModDefine::kCount)] = {
     {"WARP_MAX_JUMP_RANGE", 100},
-    {"JUMP_UNITS_SECTORS", 10},
-    {"JUMP_UNITS_OUTPOST_COST", 10},
-    {"JUMP_UNITS_AI_THREAT", 10},
-    {"JUMP_UNITS_AI_CLAIMS", 10},
-    {"JUMP_UNITS_CLOSEST_SYSTEM", 50},
-    {"JUMP_UNITS_SCRIPT_DISTANCE", 10},
     {"WORMHOLE_MAX_RANGE", 130},
     {"WORMHOLE_BASE_RANGE", 65},
     {"WARP_SPEED_PERCENT", 35},
@@ -361,16 +355,15 @@ const ModDefineRule kModDefines[static_cast<int>(ModDefine::kCount)] = {
     {"WORMHOLE_FOREIGN_CAPACITY_MULT", 0},  // 1.3: set below (fixed point defaults)
     {"WORMHOLE_OPEN_RATE", 0},              // 1.3
     {"WORMHOLE_STATION_QUEUE", 1},
-    {"INHIBITOR_RADIUS", 50},
+    {"INHIBITOR_RADIUS", 35},
     {"FTL_MAGNET_DISTANCE", 50},  // read from the vanilla namespace NGameplay
-    {"NEIGHBOR_DISTANCE", 50},
+    {"NEIGHBOR_DISTANCE", 30},
 };
 std::atomic<std::int64_t> g_mod_defines[static_cast<int>(ModDefine::kCount)] = {
-    {100 * kFixedOne}, {10 * kFixedOne}, {10 * kFixedOne}, {10 * kFixedOne},
-    {10 * kFixedOne},  {50 * kFixedOne}, {10 * kFixedOne},  {130 * kFixedOne},
-    {65 * kFixedOne},  {35 * kFixedOne}, {1 * kFixedOne},   {8 * kFixedOne},
-    {200 * kFixedOne}, {130000},         {130000},          {1 * kFixedOne},
-    {50 * kFixedOne},  {50 * kFixedOne},  {50 * kFixedOne},
+    {100 * kFixedOne}, {130 * kFixedOne}, {65 * kFixedOne},  {35 * kFixedOne},
+    {1 * kFixedOne},   {8 * kFixedOne},   {200 * kFixedOne}, {130000},
+    {130000},          {1 * kFixedOne},   {35 * kFixedOne},  {50 * kFixedOne},
+    {30 * kFixedOne},
 };
 }  // namespace
 

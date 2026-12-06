@@ -1,6 +1,7 @@
 # Stellaris FTL Overhaul: creates the wormhole station ship and its bypass.
 # Scope: country (the owner). $LOCATION$ = a planet, star or fleet (evaluated in the country
-# scope), $DISTANCE$ = distance from it.
+# scope), $DISTANCE$ = distance from it. The station stays where it is put (a built station at its
+# construction ship; to put it on the system's edge ring use ftl_create_wormhole_station_at_edge).
 # The ship gets its flag and bypass inside the fleet's own effect, after set_location
 # (last_created_ship after create_fleet is not this ship).
 ftl_create_wormhole_station = {
@@ -31,4 +32,39 @@ ftl_create_wormhole_station = {
 			}
 		}
 	}
+}
+
+# Stellaris FTL Overhaul: puts the fleet (scope: fleet) in the middle of its system's edge ring, between the
+# inner radius and the outer one (outer = inner + SYSTEM_OUTER_RADIUS_OFFSET 100), at a random angle around
+# the star. set_location takes only a fixed distance (effect + 0x260, read when the script loads), so the
+# distance comes from a ladder on the system trigger inner_radius (steps of 25 units: inner + 37..62).
+ftl_place_fleet_at_system_edge = {
+	solar_system = { star = { save_event_target_as = ftl_edge_star } }
+	if = { limit = { solar_system = { inner_radius < 175 } } set_location = { target = event_target:ftl_edge_star distance = 212 angle = random } }
+	else_if = { limit = { solar_system = { inner_radius < 200 } } set_location = { target = event_target:ftl_edge_star distance = 237 angle = random } }
+	else_if = { limit = { solar_system = { inner_radius < 225 } } set_location = { target = event_target:ftl_edge_star distance = 262 angle = random } }
+	else_if = { limit = { solar_system = { inner_radius < 250 } } set_location = { target = event_target:ftl_edge_star distance = 287 angle = random } }
+	else_if = { limit = { solar_system = { inner_radius < 275 } } set_location = { target = event_target:ftl_edge_star distance = 312 angle = random } }
+	else_if = { limit = { solar_system = { inner_radius < 300 } } set_location = { target = event_target:ftl_edge_star distance = 337 angle = random } }
+	else_if = { limit = { solar_system = { inner_radius < 325 } } set_location = { target = event_target:ftl_edge_star distance = 362 angle = random } }
+	else_if = { limit = { solar_system = { inner_radius < 350 } } set_location = { target = event_target:ftl_edge_star distance = 387 angle = random } }
+	else_if = { limit = { solar_system = { inner_radius < 375 } } set_location = { target = event_target:ftl_edge_star distance = 412 angle = random } }
+	else_if = { limit = { solar_system = { inner_radius < 400 } } set_location = { target = event_target:ftl_edge_star distance = 437 angle = random } }
+	else_if = { limit = { solar_system = { inner_radius < 425 } } set_location = { target = event_target:ftl_edge_star distance = 462 angle = random } }
+	else_if = { limit = { solar_system = { inner_radius < 450 } } set_location = { target = event_target:ftl_edge_star distance = 487 angle = random } }
+	else_if = { limit = { solar_system = { inner_radius < 475 } } set_location = { target = event_target:ftl_edge_star distance = 512 angle = random } }
+	else_if = { limit = { solar_system = { inner_radius < 500 } } set_location = { target = event_target:ftl_edge_star distance = 537 angle = random } }
+	else_if = { limit = { solar_system = { inner_radius < 525 } } set_location = { target = event_target:ftl_edge_star distance = 562 angle = random } }
+	else_if = { limit = { solar_system = { inner_radius < 550 } } set_location = { target = event_target:ftl_edge_star distance = 587 angle = random } }
+	else_if = { limit = { solar_system = { inner_radius < 575 } } set_location = { target = event_target:ftl_edge_star distance = 612 angle = random } }
+	else_if = { limit = { solar_system = { inner_radius < 600 } } set_location = { target = event_target:ftl_edge_star distance = 637 angle = random } }
+	else = { set_location = { target = event_target:ftl_edge_star distance = 662 angle = random } }
+}
+
+# Stellaris FTL Overhaul: a wormhole station on the edge ring of $SYSTEM$ (evaluated in the country scope).
+# Scope: country (the owner).
+ftl_create_wormhole_station_at_edge = {
+	$SYSTEM$ = { star = { save_event_target_as = ftl_ws_edge_star } }
+	ftl_create_wormhole_station = { LOCATION = event_target:ftl_ws_edge_star DISTANCE = 0 }
+	last_created_fleet = { ftl_place_fleet_at_system_edge = yes }
 }

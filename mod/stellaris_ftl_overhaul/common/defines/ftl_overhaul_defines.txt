@@ -5,19 +5,12 @@ NFTLOverhaul = {
 	# range (with all modifiers) goes beyond it. Larger = more links = slower path searches.
 	WARP_MAX_JUMP_RANGE = 100
 
-	# Warp / wormhole empires have no hyperlanes; where the game counts hyperlane jumps, one "jump"
-	# is this straight distance:
-	JUMP_UNITS_SECTORS = 10			# which systems belong to a sector (max jumps from its capital)
-	JUMP_UNITS_OUTPOST_COST = 10		# outpost and claim cost (jumps to the nearest own system)
-	JUMP_UNITS_AI_THREAT = 10		# AI: sorting of threats by jumps
-	JUMP_UNITS_AI_CLAIMS = 10		# AI: claim candidates (within MAX_CLAIM_DISTANCE jumps)
-	JUMP_UNITS_CLOSEST_SYSTEM = 50		# script effect / trigger closest_system (min_steps / max_steps)
-	JUMP_UNITS_SCRIPT_DISTANCE = 10		# country paths: script trigger distance (max_jumps) and other jump counts
-
-	# Countries are neighbours (any_neighbor_country, is_neighbor_of, AI diplomacy / wars, border range 0)
-	# also when one of them uses warp / wormholes and they own systems this close to each other; the
-	# same distance for any_country_neighbor_to_system.
-	NEIGHBOR_DISTANCE = 90
+	# One "jump" of a warp / wormhole empire (it has no hyperlanes): its country paths (outpost / claim
+	# cost, sectors, AI expansion / threats / claims, border range, script distance, closest_system) walk
+	# hidden warp anchors no farther apart than this (no anchor chain: straight distance / this, rounded
+	# up). Countries are neighbours through a warp anchor / wormhole station link only within this
+	# distance. Larger = fewer jumps, more neighbours, slower path searches. Read at game start.
+	NEIGHBOR_DISTANCE = 30
 
 	# Wormholes: each station reaches as far as its wormhole generator component (ftl_overhaul_range)
 	# x (1 + country_wormhole_range_mult), at most WORMHOLE_MAX_RANGE (also the station link radius).
@@ -38,7 +31,7 @@ NFTLOverhaul = {
 	WARP_WINDDOWN_PER_UNIT = 8		# winddown, micro updates per map unit of the jump
 
 	# FTL inhibitors and magnets
-	INHIBITOR_RADIUS = 50			# catch radius of inhibitors without ftl_overhaul_inhibitor_radius (planets, buildings)
+	INHIBITOR_RADIUS = 35			# catch radius of inhibitors without ftl_overhaul_inhibitor_radius (planets, buildings)
 	# the pull distance of FTL magnets: the vanilla NGameplay.FTL_MAGNET_DISTANCE (also used by the game
 	# itself for hyperlane arrivals)
 }

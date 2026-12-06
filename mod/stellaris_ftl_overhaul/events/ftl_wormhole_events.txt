@@ -22,8 +22,8 @@ country_event = {
 		# the system for the log (FromFrom has no name here): the megastructure's system
 		from = { solar_system = { save_event_target_as = ftl_ws_built_system } }
 		# Placed from the galaxy map, the ship can finish the order without reaching the site (it
-		# builds where it stands): then the station goes into the megastructure's own system, away
-		# from the star.
+		# builds where it stands): then the station goes onto the edge ring of the megastructure's own system
+		# (ftl_create_wormhole_station_at_edge).
 		if = {
 			limit = {
 				fromfromfrom = { solar_system = { is_same_value = event_target:ftl_ws_built_system } }
@@ -31,9 +31,8 @@ country_event = {
 			ftl_create_wormhole_station = { LOCATION = fromfromfrom DISTANCE = 0 }
 		}
 		else = {
-			event_target:ftl_ws_built_system = { star = { save_event_target_as = ftl_ws_star } }
-			ftl_create_wormhole_station = { LOCATION = event_target:ftl_ws_star DISTANCE = 40 }
-			log = "FTL_WORMHOLE: the construction ship of [Root.GetName] was not in [event_target:ftl_ws_built_system.GetName]: station placed at its star"
+			ftl_create_wormhole_station_at_edge = { SYSTEM = event_target:ftl_ws_built_system }
+			log = "FTL_WORMHOLE: the construction ship of [Root.GetName] was not in [event_target:ftl_ws_built_system.GetName]: station placed on the edge ring"
 		}
 		if = {
 			limit = { is_at_war = yes }

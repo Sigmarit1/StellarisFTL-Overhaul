@@ -16,8 +16,9 @@ game — **hyperspace, warp and wormholes** — with their own rules, as in Stel
 - **Hyperspace:** the usual hyperlanes.
 - Each empire picks its FTL method in the empire designer; the game setup screen chooses which
   methods are allowed. FTL inhibitors and FTL magnets (the 1.9 subspace snare) catch warp and
-  wormhole jumps; the AI, sensors, sectors, borders and other hyperlane-based rules work by
-  distance for warp and wormhole empires.
+  wormhole jumps, and fleet routes go around hostile inhibitors. For warp and wormhole empires the
+  hyperlane-based rules (outpost cost, sectors, AI expansion, claims and threats, borders) count jumps
+  over hidden warp anchors up to `NEIGHBOR_DISTANCE` apart; sensors spread by distance.
 
 The mod has two parts, and both are required:
 
@@ -135,13 +136,7 @@ Distances in map units (as the trigger `distance`).
 | key | default | meaning |
 |---|---|---|
 | `WARP_MAX_JUMP_RANGE` | 100 | longest warp jump at all; link radius of warp anchors |
-| `JUMP_UNITS_SECTORS` | 10 | straight distance counted as one jump: sector borders |
-| `JUMP_UNITS_OUTPOST_COST` | 10 | … outpost and claim cost |
-| `JUMP_UNITS_AI_THREAT` | 10 | … AI threat sorting |
-| `JUMP_UNITS_AI_CLAIMS` | 10 | … AI claim candidates |
-| `JUMP_UNITS_CLOSEST_SYSTEM` | 50 | … `closest_system` (`min_steps` / `max_steps`) |
-| `JUMP_UNITS_SCRIPT_DISTANCE` | 10 | … trigger `distance` (`max_jumps`), country paths |
-| `NEIGHBOR_DISTANCE` | 90 | countries are neighbours when one uses warp / wormholes and their systems are this close |
+| `NEIGHBOR_DISTANCE` | 30 | one jump of a warp / wormhole empire (anchors no farther apart than this; no anchor chain: straight distance / this); a warp anchor / wormhole station link makes countries neighbours only within this distance |
 | `WORMHOLE_MAX_RANGE` | 130 | largest wormhole station range |
 | `WORMHOLE_BASE_RANGE` | 65 | range of a station without a generator |
 | `WORMHOLE_BASE_CAPACITY` | 200 | capacity to open a wormhole: this + fleet size |
@@ -151,7 +146,7 @@ Distances in map units (as the trigger `distance`).
 | `WARP_SPEED_PERCENT` | 35 | warp flight speed, % of the hyperdrive speed |
 | `WARP_WINDUP_PER_UNIT` | 1 | windup, micro updates per map unit |
 | `WARP_WINDDOWN_PER_UNIT` | 8 | winddown, micro updates per map unit |
-| `INHIBITOR_RADIUS` | 50 | catch radius of inhibitors without `ftl_overhaul_inhibitor_radius` |
+| `INHIBITOR_RADIUS` | 35 | catch radius of inhibitors without `ftl_overhaul_inhibitor_radius` |
 
 The FTL magnet pull distance is the vanilla `NGameplay.FTL_MAGNET_DISTANCE`.
 
@@ -197,8 +192,10 @@ Interactive and is used under its rules for user-made content; it is not covered
   генератора; флоты перемещаются между ними.
 - **Гипер:** обычные гиперлинии.
 - Способ FTL выбирается в конструкторе империи; на экране новой игры — какие способы разрешены.
-  Подавители FTL и FTL-магниты ловят варп- и червоточинные прыжки; ИИ, сенсоры, секторы, границы и
-  другие правила «по гиперлиниям» для варп- и червоточинных империй работают по расстоянию.
+  Подавители FTL и FTL-магниты ловят варп- и червоточинные прыжки, маршруты флотов обходят враждебные
+  подавители. У варп- и червоточинных империй правила «по гиперлиниям» (цена аванпоста, секторы, расширение,
+  претензии и угрозы ИИ, границы) считают прыжки по скрытым варп-якорям не дальше `NEIGHBOR_DISTANCE`;
+  сенсоры — по расстоянию.
 
 У мода две части, нужны обе:
 
@@ -294,13 +291,7 @@ DLL добавляет свои скриптовые ключи; без DLL иг
 | ключ | по умолчанию | смысл |
 |---|---|---|
 | `WARP_MAX_JUMP_RANGE` | 100 | наибольший варп-прыжок вообще; радиус связей якорей |
-| `JUMP_UNITS_SECTORS` | 10 | расстояние по прямой, равное «одному прыжку»: границы секторов |
-| `JUMP_UNITS_OUTPOST_COST` | 10 | … цена аванпоста и претензий |
-| `JUMP_UNITS_AI_THREAT` | 10 | … сортировка угроз ИИ |
-| `JUMP_UNITS_AI_CLAIMS` | 10 | … кандидаты в претензии ИИ |
-| `JUMP_UNITS_CLOSEST_SYSTEM` | 50 | … `closest_system` (`min_steps` / `max_steps`) |
-| `JUMP_UNITS_SCRIPT_DISTANCE` | 10 | … триггер `distance` (`max_jumps`), пути стран |
-| `NEIGHBOR_DISTANCE` | 90 | страны — соседи, если одна из них варп/червоточинная и их системы ближе |
+| `NEIGHBOR_DISTANCE` | 30 | один прыжок варп / червоточинной империи (якоря не дальше этого; нет цепочки — по прямой / это); связь варп-якоря / станции червоточин делает страны соседями только в пределах этого |
 | `WORMHOLE_MAX_RANGE` | 130 | наибольший радиус станции червоточин |
 | `WORMHOLE_BASE_RANGE` | 65 | радиус станции без генератора |
 | `WORMHOLE_BASE_CAPACITY` | 200 | ёмкость открытия червоточины: это + размер флота |
@@ -310,7 +301,7 @@ DLL добавляет свои скриптовые ключи; без DLL иг
 | `WARP_SPEED_PERCENT` | 35 | скорость варп-полёта, % от скорости гипера |
 | `WARP_WINDUP_PER_UNIT` | 1 | разгон, микрообновлений на единицу расстояния |
 | `WARP_WINDDOWN_PER_UNIT` | 8 | торможение, микрообновлений на единицу расстояния |
-| `INHIBITOR_RADIUS` | 50 | радиус подавителя без `ftl_overhaul_inhibitor_radius` |
+| `INHIBITOR_RADIUS` | 35 | радиус подавителя без `ftl_overhaul_inhibitor_radius` |
 
 Расстояние притяжения FTL-магнита — ванильное `NGameplay.FTL_MAGNET_DISTANCE`.
 

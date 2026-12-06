@@ -86,12 +86,6 @@ constexpr int kConnectionWormhole = 7;  // connection_type = wormhole (wormhole 
 // the end of the game's defines loading). Values in galaxy map units.
 enum class ModDefine : int {
     kWarpMaxJumpRange = 0,     // WARP_MAX_JUMP_RANGE: the longest warp jump (anchor link radius)
-    kJumpUnitsSectors,         // JUMP_UNITS_SECTORS: one "jump" for sector membership
-    kJumpUnitsOutpostCost,     // JUMP_UNITS_OUTPOST_COST: outpost / claim cost
-    kJumpUnitsAiThreat,        // JUMP_UNITS_AI_THREAT: AI threat sort
-    kJumpUnitsAiClaims,        // JUMP_UNITS_AI_CLAIMS: AI claim candidates
-    kJumpUnitsClosestSystem,   // JUMP_UNITS_CLOSEST_SYSTEM: script closest_system steps
-    kJumpUnitsScriptDistance,  // JUMP_UNITS_SCRIPT_DISTANCE: country paths (script distance, ...)
     kWormholeMaxRange,         // WORMHOLE_MAX_RANGE: the longest wormhole (station link radius, range cap)
     kWormholeBaseRange,        // WORMHOLE_BASE_RANGE: range of a station without a generator component
     kWarpSpeedPercent,         // WARP_SPEED_PERCENT: warp flight speed, % of the hyperdrive speed
@@ -103,7 +97,7 @@ enum class ModDefine : int {
     kWormholeStationQueue,     // WORMHOLE_STATION_QUEUE: 1 = one wormhole per station at a time, 0 = none
     kInhibitorRadius,          // INHIBITOR_RADIUS: warp / wormhole jumps this close to a hostile inhibitor are caught
     kMagnetDistance,           // vanilla NGameplay.FTL_MAGNET_DISTANCE: pulled fleets come out this far from the magnet
-    kNeighborDistance,         // NEIGHBOR_DISTANCE: countries are neighbours within this distance (warp / wormhole)
+    kNeighborDistance,         // NEIGHBOR_DISTANCE: one jump of a warp / wormhole country (anchor hop), neighbour link radius
     kCount
 };
 const char* ModDefineKey(ModDefine d);

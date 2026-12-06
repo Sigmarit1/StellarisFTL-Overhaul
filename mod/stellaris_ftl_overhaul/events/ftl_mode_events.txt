@@ -107,24 +107,27 @@ event = {
 			}
 			if = {
 				limit = { ftl_uses_warp = yes }
-				if = { limit = { NOT = { has_technology = tech_warp_drive_1 } } give_technology = { tech = tech_warp_drive_1 message = no } log = "FTL_TYPE: [This.GetName] warp start tech given late" }
+				# eager explorers start with the Subspace Drive and research their drive later (game_start.1 option)
+				if = { limit = { is_eager_explorer_empire = no NOT = { has_technology = tech_warp_drive_1 } } give_technology = { tech = tech_warp_drive_1 message = no } log = "FTL_TYPE: [This.GetName] warp start tech given late" }
 				log = "FTL_TYPE: [This.GetName] warp"
 			}
 			else_if = {
 				limit = { ftl_uses_wormhole = yes }
-				if = { limit = { NOT = { has_technology = tech_wormhole_generation_1 } } give_technology = { tech = tech_wormhole_generation_1 message = no } log = "FTL_TYPE: [This.GetName] wormhole start tech given late" }
+				# eager explorers start with the Subspace Drive and research their drive later (game_start.1 option)
+				if = { limit = { is_eager_explorer_empire = no NOT = { has_technology = tech_wormhole_generation_1 } } give_technology = { tech = tech_wormhole_generation_1 message = no } log = "FTL_TYPE: [This.GetName] wormhole start tech given late" }
 				log = "FTL_TYPE: [This.GetName] wormholes"
-				# 1.9: a wormhole empire starts with a wormhole station in its home system.
+				# 1.9: a wormhole empire starts with a wormhole station in its home system (not eager explorers:
+				# they start with the Subspace Drive and build stations after researching their drive).
 				if = {
-					limit = { exists = capital_scope }
+					limit = { exists = capital_scope is_eager_explorer_empire = no }
 					save_event_target_as = ftl_wormhole_station_owner
 					capital_scope = {
 						solar_system = {
 							if = {
 								limit = { NOT = { any_fleet_in_system = { has_fleet_flag = ftl_wormhole_station } } }
 								event_target:ftl_wormhole_station_owner = {
-									# at the edge of the home system (1.9; the DLL moves it out to the edge ring of the system)
-									ftl_create_wormhole_station = { LOCATION = capital_scope.solar_system.star DISTANCE = 30 }
+									# on the edge ring of the home system (1.9)
+									ftl_create_wormhole_station_at_edge = { SYSTEM = capital_scope.solar_system }
 								}
 								log = "FTL_TYPE: wormhole station spawned in [This.GetName]"
 							}

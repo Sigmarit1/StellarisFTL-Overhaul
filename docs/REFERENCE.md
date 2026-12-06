@@ -125,7 +125,10 @@ hyperlane except the way the fleet came) and the vanilla magnet.
 ### Where bypasses can be created
 Vanilla `create_bypass` works only in megastructure scope. The DLL also allows it:
 - in **ambient object** scope — warp anchors; the DLL moves the anchor to the system's outer edge;
-- in **ship** scope — the bypass of a wormhole station; it is deleted with the ship.
+- in **ship** scope — the bypass of a wormhole station; it is deleted with the ship. A ship's bypass
+  **moves with the ship**: when the fleet leaves a system the bypass is switched off and removed from it;
+  when the fleet enters a system it is registered there and switched on. This allows mobile stations (for
+  example a titan module); the station's range circle follows the ship.
 
 ## 4. Bypass types of the mod
 
@@ -158,13 +161,7 @@ defines file. All distances in map units (as the trigger `distance`).
 | key | default | meaning |
 |---|---|---|
 | `WARP_MAX_JUMP_RANGE` | 100 | longest warp jump at all; link radius of warp anchors |
-| `JUMP_UNITS_SECTORS` | 10 | straight distance counted as "one jump": sector borders |
-| `JUMP_UNITS_OUTPOST_COST` | 10 | … outpost and claim cost |
-| `JUMP_UNITS_AI_THREAT` | 10 | … AI threat sorting |
-| `JUMP_UNITS_AI_CLAIMS` | 10 | … AI claim candidates |
-| `JUMP_UNITS_CLOSEST_SYSTEM` | 50 | … `closest_system` (`min_steps` / `max_steps`) |
-| `JUMP_UNITS_SCRIPT_DISTANCE` | 10 | … trigger `distance` (`max_jumps`), country paths |
-| `NEIGHBOR_DISTANCE` | 90 | countries are neighbours when one uses warp / wormholes and their systems are this close |
+| `NEIGHBOR_DISTANCE` | 30 | **one jump of a warp / wormhole country**: its paths (outpost and claim cost, sectors, AI expansion / threats / claims, `border_range`, trigger `distance`, `closest_system`) walk hidden anchors no farther apart than this, without hyperlanes (no anchor chain: straight line, ⌈d / this⌉); read at game start. Neighbours (vanilla rule: own system, hyperlane or a known bypass link into the other country): a link of the FTL Overhaul bypasses (warp anchors, wormhole stations) counts only between systems this close; the hidden warp anchors are known only to warp / wormhole countries, countries to which a component with `ftl_overhaul_type` warp / wormhole / wormhole_generator and a technology requirement is available (the game's own availability rule, checked daily; works for other mods' components by itself), countries with the flag `ftl_knows_warp_anchors`, and (until the components are checked) countries with `tech_warp_drive_1..3`, `tech_wormhole_generation_1..3` or `tech_subspace_drive`; the anchor type has no `prerequisites` |
 | `WORMHOLE_MAX_RANGE` | 130 | largest wormhole station range |
 | `WORMHOLE_BASE_RANGE` | 65 | range of a station without a generator |
 | `WORMHOLE_BASE_CAPACITY` | 200 | capacity to open a wormhole: 200 + fleet size |
@@ -174,7 +171,7 @@ defines file. All distances in map units (as the trigger `distance`).
 | `WARP_SPEED_PERCENT` | 35 | warp flight speed, % of the hyperdrive speed |
 | `WARP_WINDUP_PER_UNIT` | 1 | windup, micro updates per map unit of the jump |
 | `WARP_WINDDOWN_PER_UNIT` | 8 | winddown, micro updates per map unit of the jump |
-| `INHIBITOR_RADIUS` | 50 | catch radius of inhibitors without `ftl_overhaul_inhibitor_radius` |
+| `INHIBITOR_RADIUS` | 35 | catch radius of inhibitors without `ftl_overhaul_inhibitor_radius` |
 
 FTL magnet pull distance: the vanilla `NGameplay.FTL_MAGNET_DISTANCE`. A micro update is 1/10 day.
 
@@ -235,7 +232,6 @@ pulled by an FTL magnet).
 | `ftl_starbase_is_armed` | starbase | — | the starbase has a weapon module |
 | `ftl_fortress_threat_by_distance` | starbase | — | a not friendly regular empire within 100 units, and the owner or it uses warp / wormholes |
 | `ftl_borders_by_distance` | country | `COUNTRY` | the countries border each other by distance (one of them warp / wormholes; `is_neighbor_of`) |
-| `ftl_system_near_country_by_distance` | system | `COUNTRY` | the country owns a system within 90 units (the country or this system's owner uses warp / wormholes) |
 | `ftl_frontier_by_distance` | system | `COUNTRY` | the country uses warp / wormholes, and a not friendly regular empire is within 100 units |
 
 ## 9. Objects of the mod
@@ -287,13 +283,12 @@ Give every used key a fallback in your yml (`FTLO_VAL_...: "?"`) — shown when 
 
 | file | change |
 |---|---|
-| `common/component_templates/00_utilities_drives.txt` | warp drives and the Wormhole Stabiliser added; `BIO_DRIVE` not available to warp / wormhole countries; the AI keeps its own FTL type |
+| `common/component_templates/00_utilities_drives.txt` | warp drives and the Wormhole Stabiliser added; `BIO_DRIVE` not available to warp / wormhole countries; `SUBSPACE_DRIVE` (eager explorers' start drive) is a very slow warp drive for every FTL type (range 80, speed ×0.2, windup ×2, winddown ×0.5); warp / wormhole empires get copies `FTL_SUBSPACE_WARP_DRIVE` / `FTL_SUBSPACE_WORMHOLE_DRIVE` that upgrade to `WARP_DRIVE_1` / `WORMHOLE_DRIVE` (hyper: `HYPER_DRIVE_1`, vanilla), explorer vessels keep `SUBSPACE_DRIVE`; the AI keeps its own FTL type |
 | `common/ship_sizes/00_ship_sizes.txt`, `29_nomads_dlc_ships.txt` | hulls that need an FTL technology also accept the warp / wormhole start technologies |
 | `common/starbase_types/00_starbase_types.txt` * | AI: inhibitor and magnet in fortresses (weights 2.0 / 1.5), inhibitor on armed starbases (0.5); type "fortress" also for threats by distance |
 | `common/global_ship_designs/fallen_empire_ship_designs.txt` * | fallen empires get the working inhibitor `FTL_INHIBITOR_FALLEN` |
 | `common/megastructures/30_nomad_waystation.txt` * | nomad waystations: by distance for warp / wormholes |
 | `common/opinion_modifiers/01_personality_opinions.txt` * | `opinion_encroaching_borders`: also borders by distance |
-| `common/scripted_effects/fallen_empire_scripted_effects.txt` * | `fallen_empire_cleanse_border_worlds_effect`: also border worlds by distance |
 | `events/fallen_empire_events.txt` * | `fallen_empires.3` (demand to leave the border), `fallen_empires.10` (contact): also borders by distance |
 | `common/decisions/14_infernal_decisions.txt` * | AI weight of the Starfire Cannon: also frontier systems by distance |
 | `common/megastructures/19_deep_space_citadel.txt` * | AI weight of the Deep Space Citadel: the same |
@@ -306,8 +301,9 @@ update.
 
 **Objects overridden by key:**
 - drive rewards of warp / wormhole countries (`events/000_000_ftl_overhaul_drive_rewards.txt`, events by id —
-  the first one loaded wins, hence the name): `game_start.1` ("Eager Explorers": the `tech_hyper_drive_1` option only
-  for hyperspace countries), `origin.220` (Scion gift), `over.60` (Yuht Jabbardeeni cache), `astral_planes.2200`
+  the first one loaded wins, hence the name): `game_start.1` ("Eager Explorers": the option of
+  the own drive technology 1 for every eager explorer; `tech_warp_drive_1` / `tech_wormhole_generation_1` are not start
+  technologies of eager explorers), `origin.220` (Scion gift), `over.60` (Yuht Jabbardeeni cache), `astral_planes.2200`
   (hyperspace specialty); by key (`zz_` files, the last one wins): `stormbound_final_reward`, `exploration_rewards_4`
   / `_7`. A warp / wormhole country gets its own drive technology of the same tier (`tech_warp_drive_N` /
   `tech_wormhole_generation_N`) instead of `tech_hyper_drive_N`; the anomaly "Infestation" (`anomaly.6810` / `6820`)
@@ -327,12 +323,17 @@ For **warp and wormhole** countries and fleets (hyperspace stays vanilla):
 - path finding, jumps, travel time, windup and winddown; warp flight through space;
 - path cache (FTL type, warp range, wormhole stations in the key);
 - sensors spread by distance, not along hyperlanes;
-- sectors, outpost and claim cost, country paths, triggers `distance` (`max_jumps`) and
-  `closest_system` — by distance (`JUMP_UNITS_*`);
-- country neighbours (`is_neighbor_of`, `any_neighbor_country`, `neighbor_to_system`) — by
-  `NEIGHBOR_DISTANCE`;
+- country paths (the game's path caches: sectors, outpost and claim cost, AI expansion and threats,
+  `border_range`, triggers `distance` and `closest_system`) — the vanilla search without hyperlanes, over
+  hidden anchors within `NEIGHBOR_DISTANCE` and vanilla bypasses; an anchor edge costs like a hyperlane
+  of the same length;
+- country neighbours (`is_neighbor_of`, `any_neighbor_country`, `neighbor_to_system`) — the vanilla rule for
+  everyone, but links of the mod's bypasses count only between systems within `NEIGHBOR_DISTANCE`;
 - AI: claims, vulnerable planets, hostile fleets nearby, fleet target search, conquest path,
-  interior and border systems, enemy wormhole stations as targets;
+  interior and border systems, enemy wormhole stations as targets; a "neighbouring system" for the AI is a
+  system within `NEIGHBOR_DISTANCE` on the same island plus the hyperlane neighbours (threat ring, vulnerable
+  planets, interior systems, border of a military target); fleet target search and the conquest path follow the
+  fleet's FTL (drive range, own stations);
 - nomad waystations link by distance; their lines are drawn without the hyperlane view too;
 - hyperlanes are hidden on the map while the player has no `tech_hyper_drive_1`.
 
@@ -340,10 +341,14 @@ For **everybody**:
 - FTL inhibitors catch jumps through bypasses with `ftl_overhaul_inhibitable = line` / `reach` (warp anchors,
   wormhole stations) at the start of the jump: the fleet ends up at the edge of the inhibitor's system,
   orders are cancelled, a message is sent — unless the target is the inhibitor's system; vanilla
-  bypasses are not caught;
+  bypasses are not caught; fleet routes go around jumps a hostile inhibitor would catch on the way, when
+  there is another way (outpost cost, sectors and other country paths ignore inhibitors);
 - an FTL magnet pulls fleets arriving through bypasses with `ftl_overhaul_magnetic = yes` (and, as in
   vanilla, by hyperlane);
 - no fleets with mixed FTL types;
+- wormhole effects stay where they opened (they do not follow the ship): at an end without a station a
+  swirl, the wormhole body and the natural wormhole's stretched ring (2 s), at a station the 1.9 rings, the
+  body and the stretched ring;
 - tooltips with numbers (`FTLO_VAL_*`) and refusal reasons.
 
 The DLL only works with the game build it was made for (SHA-256 of `stellaris.exe`); on an
