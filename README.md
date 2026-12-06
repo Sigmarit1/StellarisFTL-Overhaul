@@ -161,12 +161,11 @@ Ship: `ship_warp_range_add`, `ship_warp_range_mult`, `ship_warp_speed_mult`, `sh
 `$FTLO_VAL_DEFINE_<NAME>$` are filled in by the DLL with the real values; give each used key a
 fallback in your yml (`FTLO_VAL_...: "?"`).
 
-## Generated files
+## Files based on vanilla files
 
 Some files of the script mod are copies of vanilla game files with the mod's changes (starbase
-types, fallen empire designs, nomad waystation, a few fallen empire events / effects, the galaxy map
-bottom bar, the sensor range shader). After a game update run the scripts in `tools/` (Python 3,
-path to the game folder as the argument) to apply the changes to the new vanilla files.
+types, fallen empire designs, nomad waystation, a few fallen empire events, the galaxy map bottom
+bar, the sensor range shader). They are ready to use; nothing has to be run to install the mod.
 
 ## License
 
@@ -316,11 +315,10 @@ DLL добавляет свои скриптовые ключи; без DLL иг
 `$FTLO_VAL_DEFINE_<ИМЯ>$` DLL заменяет настоящими значениями; положите в свой yml запасное значение
 для каждого используемого ключа (`FTLO_VAL_...: "?"`).
 
-## Сгенерированные файлы
+## Файлы на основе ванильных
 
-Часть файлов мода — копии ванильных файлов игры с правками мода. После обновления игры запустите
-скрипты из `tools/` (Python 3, путь к папке игры — аргументом), чтобы наложить правки на новые
-ванильные файлы.
+Часть файлов мода — копии ванильных файлов игры с правками мода. Они готовы к работе; для установки
+мода ничего запускать не нужно.
 
 ## Лицензия
 

@@ -296,8 +296,7 @@ Give every used key a fallback in your yml (`FTLO_VAL_...: "?"`) — shown when 
 | `interface/main_bottom.gui` * | map filter button "wormhole station ranges" |
 | `gfx/FX/sensor_range.shader` * | third range circle colour (red: inhibitor radii) |
 
-\* — made by the scripts `tools/make_*.py` from the vanilla files; run them again after a game
-update.
+\* — copies of the vanilla files with the mod's changes, ready to use.
 
 **Objects overridden by key:**
 - drive rewards of warp / wormhole countries (`events/000_000_ftl_overhaul_drive_rewards.txt`, events by id —
