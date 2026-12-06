@@ -163,9 +163,10 @@ fallback in your yml (`FTLO_VAL_...: "?"`).
 
 ## Files based on vanilla files
 
-Some files of the script mod are copies of vanilla game files with the mod's changes (starbase
-types, fallen empire designs, nomad waystation, a few fallen empire events, the galaxy map bottom
-bar, the sensor range shader). They are ready to use; nothing has to be run to install the mod.
+The mod changes vanilla objects by overriding only those objects (events by id, other objects by key), so the rest
+of the vanilla files stays as in the game. A few files are whole copies of vanilla files with the mod's changes
+(FTL drives, hull sizes, the empire designer and galaxy map bottom bar GUI, the sensor range shader). Everything is
+ready to use; nothing has to be run to install the mod.
 
 ## License
 
@@ -317,8 +318,10 @@ DLL добавляет свои скриптовые ключи; без DLL иг
 
 ## Файлы на основе ванильных
 
-Часть файлов мода — копии ванильных файлов игры с правками мода. Они готовы к работе; для установки
-мода ничего запускать не нужно.
+Мод меняет ванильные объекты, переопределяя только их (события — по id, остальное — по ключу), остальное в
+ванильных файлах остаётся как в игре. Несколько файлов — целые копии ванильных с правками мода (двигатели FTL,
+корпуса, GUI конструктора империи и нижней панели карты, шейдер кругов). Всё готово к работе; для установки мода
+ничего запускать не нужно.
 
 ## Лицензия
 

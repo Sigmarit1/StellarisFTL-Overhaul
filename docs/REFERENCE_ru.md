@@ -287,20 +287,23 @@ ftl_warp_cannon = {
 |---|---|
 | `common/component_templates/00_utilities_drives.txt` | добавлены варп-двигатели и «Стабилизатор»; `BIO_DRIVE` недоступен варп/червоточинным странам; `SUBSPACE_DRIVE` (стартовый двигатель исследователей) — очень медленный варп-двигатель у любого типа FTL (дальность 80, скорость ×0,2, разгон ×2, торможение ×0,5); у варп / червоточинных империй — копии `FTL_SUBSPACE_WARP_DRIVE` / `FTL_SUBSPACE_WORMHOLE_DRIVE`, они обновляются в `WARP_DRIVE_1` / `WORMHOLE_DRIVE` (у гипера — в `HYPER_DRIVE_1`, как в ванили), корабли-исследователи остаются с `SUBSPACE_DRIVE`; ИИ держится своего типа FTL |
 | `common/ship_sizes/00_ship_sizes.txt`, `29_nomads_dlc_ships.txt` | корпуса, требующие FTL-технологию, принимают и стартовые технологии варпа/червоточин |
-| `common/starbase_types/00_starbase_types.txt` * | ИИ: подавитель и магнит в крепостях (веса 2.0 / 1.5), подавитель на вооружённых базах (0.5); тип «крепость» — и при угрозе по расстоянию |
-| `common/global_ship_designs/fallen_empire_ship_designs.txt` * | угасшие империи получают рабочий подавитель `FTL_INHIBITOR_FALLEN` |
-| `common/megastructures/30_nomad_waystation.txt` * | путевые станции кочевников: для варп/червоточин — по расстоянию |
-| `common/opinion_modifiers/01_personality_opinions.txt` * | `opinion_encroaching_borders`: и при соседстве по расстоянию |
-| `events/fallen_empire_events.txt` * | `fallen_empires.3` (требование уйти с границы), `fallen_empires.10` (контакт): и соседство по расстоянию |
-| `common/decisions/14_infernal_decisions.txt` * | вес ИИ «Звёздной пушки»: и приграничная по расстоянию система |
-| `common/megastructures/19_deep_space_citadel.txt` * | вес ИИ «Цитадели глубокого космоса»: то же |
 | `interface/customize_species.gui` | вкладка «Метод FTL» в конструкторе империи |
 | `interface/main_bottom.gui` * | кнопка фильтра «Радиусы станций червоточин» |
 | `gfx/FX/sensor_range.shader` * | третий цвет кругов (красный — радиусы подавителей) |
 
-\* — копии ванильных файлов с правками мода, готовы к работе.
+\* — копии ванильных файлов с правками мода (GUI и шейдер переопределяются только целым файлом).
 
 **Объекты, переопределённые по ключу:**
+- ИИ-шаблоны звёздных баз (`starbase_types/zz_ftl_overhaul_starbase_types.txt`, 8 типов): подавитель и магнит в
+  крепостях (веса 2.0 / 1.5), подавитель на вооружённых базах (0.5); тип «крепость» — и при угрозе по расстоянию;
+- 15 дизайнов цитаделей угасших (`global_ship_designs/000_000_ftl_overhaul_fallen_empire_designs.txt`, побеждает первое загруженное): рабочий подавитель
+  `FTL_INHIBITOR_FALLEN`;
+- `waystation_megastructure` (путевые станции кочевников: для варп/червоточин — по расстоянию) и `deep_space_citadel_0`
+  (вес ИИ «Цитадели глубокого космоса»: и приграничная по расстоянию система) — `megastructures/zz_ftl_overhaul_megastructures.txt`;
+- `opinion_encroaching_borders` (и при соседстве по расстоянию), `decision_starfire_cannon` (вес ИИ «Звёздной пушки»:
+  и приграничная по расстоянию система);
+- события по id (`events/000_000_ftl_overhaul_fallen_empire_events.txt`): `fallen_empires.3` (требование уйти с
+  границы), `fallen_empires.10` (контакт) — и соседство по расстоянию;
 - награды двигателем у варп / червоточинных стран (`events/000_000_ftl_overhaul_drive_rewards.txt`, события по id —
   остаётся загруженное первым, отсюда имя файла): `game_start.1` (раздел «Eager Explorers»: вариант
   своего двигателя 1 всем исследователям; `tech_warp_drive_1` / `tech_wormhole_generation_1` у исследователей не стартовые), `origin.220` (подарок «Наследникам»), `over.60` (тайник Юхт Джаббардини), `astral_planes.2200`

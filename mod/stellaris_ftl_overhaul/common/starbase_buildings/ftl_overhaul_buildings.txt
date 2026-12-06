@@ -1,7 +1,7 @@
 # Stellaris FTL Overhaul: FTL inhibitor and FTL magnet station buildings.
 # FTL magnet station building (tech_ftl_magnet), see
 # component_templates/ftl_overhaul_magnet.txt. The AI builds it in its border fortresses (starbase type
-# sfortress: generated copy of common/starbase_types/00_starbase_types.txt, tools/make_starbase_types.py).
+# sfortress: starbase_types/zz_ftl_overhaul_starbase_types.txt).
 ftl_magnet_building = {
 	icon = "GFX_ftl_magnet_building"
 	construction_days = 180

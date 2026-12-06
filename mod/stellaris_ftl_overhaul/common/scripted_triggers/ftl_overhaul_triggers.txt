@@ -188,7 +188,8 @@ ftl_fortress_threat_by_distance = {
 	}
 }
 
-# "Hyperlane only" vanilla checks (tools/make_hyper_checks.py): by-distance alternatives for warp /
+# "Hyperlane only" vanilla checks (overridden objects: opinion_encroaching_borders, fallen_empires.3 / .10,
+# decision_starfire_cannon, deep_space_citadel_0): by-distance alternatives for warp /
 # wormhole empires; hyperspace pairs keep the vanilla check.
 # Country scope: this country and COUNTRY border each other by distance (one of them warp / wormhole;
 # is_neighbor_of counts systems within NEIGHBOR_DISTANCE through the StellarisFTL DLL).

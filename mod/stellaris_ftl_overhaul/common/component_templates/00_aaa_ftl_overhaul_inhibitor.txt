@@ -47,7 +47,7 @@ utility_component_template = {
 
 # Fallen empires keep the vanilla automatic inhibitor on their starbases: a member of the required set
 # ftl_inhibitor only they may use (the starbase picks the best component of the set by itself; their
-# fixed designs name it too: generated copy of fallen_empire_ship_designs.txt, tools/make_fe_designs.py).
+# fixed designs name it too: global_ship_designs/000_000_ftl_overhaul_fallen_empire_designs.txt).
 utility_component_template = {
 	key = "FTL_INHIBITOR_FALLEN"
 	size = medium

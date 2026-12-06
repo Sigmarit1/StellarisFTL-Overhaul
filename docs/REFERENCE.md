@@ -285,20 +285,23 @@ Give every used key a fallback in your yml (`FTLO_VAL_...: "?"`) — shown when 
 |---|---|
 | `common/component_templates/00_utilities_drives.txt` | warp drives and the Wormhole Stabiliser added; `BIO_DRIVE` not available to warp / wormhole countries; `SUBSPACE_DRIVE` (eager explorers' start drive) is a very slow warp drive for every FTL type (range 80, speed ×0.2, windup ×2, winddown ×0.5); warp / wormhole empires get copies `FTL_SUBSPACE_WARP_DRIVE` / `FTL_SUBSPACE_WORMHOLE_DRIVE` that upgrade to `WARP_DRIVE_1` / `WORMHOLE_DRIVE` (hyper: `HYPER_DRIVE_1`, vanilla), explorer vessels keep `SUBSPACE_DRIVE`; the AI keeps its own FTL type |
 | `common/ship_sizes/00_ship_sizes.txt`, `29_nomads_dlc_ships.txt` | hulls that need an FTL technology also accept the warp / wormhole start technologies |
-| `common/starbase_types/00_starbase_types.txt` * | AI: inhibitor and magnet in fortresses (weights 2.0 / 1.5), inhibitor on armed starbases (0.5); type "fortress" also for threats by distance |
-| `common/global_ship_designs/fallen_empire_ship_designs.txt` * | fallen empires get the working inhibitor `FTL_INHIBITOR_FALLEN` |
-| `common/megastructures/30_nomad_waystation.txt` * | nomad waystations: by distance for warp / wormholes |
-| `common/opinion_modifiers/01_personality_opinions.txt` * | `opinion_encroaching_borders`: also borders by distance |
-| `events/fallen_empire_events.txt` * | `fallen_empires.3` (demand to leave the border), `fallen_empires.10` (contact): also borders by distance |
-| `common/decisions/14_infernal_decisions.txt` * | AI weight of the Starfire Cannon: also frontier systems by distance |
-| `common/megastructures/19_deep_space_citadel.txt` * | AI weight of the Deep Space Citadel: the same |
 | `interface/customize_species.gui` | the "FTL Method" tab of the empire designer |
 | `interface/main_bottom.gui` * | map filter button "wormhole station ranges" |
 | `gfx/FX/sensor_range.shader` * | third range circle colour (red: inhibitor radii) |
 
-\* — copies of the vanilla files with the mod's changes, ready to use.
+\* — copies of the vanilla files with the mod's changes (GUI and shader files can only be replaced as a whole).
 
 **Objects overridden by key:**
+- AI starbase templates (`starbase_types/zz_ftl_overhaul_starbase_types.txt`, 8 types): inhibitor and magnet in
+  fortresses (weights 2.0 / 1.5), inhibitor on armed starbases (0.5); the fortress type also on a threat by distance;
+- 15 fallen empire citadel designs (`global_ship_designs/000_000_ftl_overhaul_fallen_empire_designs.txt`, the first one loaded wins): the working
+  inhibitor `FTL_INHIBITOR_FALLEN`;
+- `waystation_megastructure` (nomad waystations: by distance for warp / wormholes) and `deep_space_citadel_0` (AI
+  weight of the Deep Space Citadel: also frontier systems by distance) — `megastructures/zz_ftl_overhaul_megastructures.txt`;
+- `opinion_encroaching_borders` (also borders by distance), `decision_starfire_cannon` (AI weight of the Starfire
+  Cannon: also frontier systems by distance);
+- events by id (`events/000_000_ftl_overhaul_fallen_empire_events.txt`): `fallen_empires.3` (demand to leave the
+  border), `fallen_empires.10` (contact) — also neighbours by distance;
 - drive rewards of warp / wormhole countries (`events/000_000_ftl_overhaul_drive_rewards.txt`, events by id —
   the first one loaded wins, hence the name): `game_start.1` ("Eager Explorers": the option of
   the own drive technology 1 for every eager explorer; `tech_warp_drive_1` / `tech_wormhole_generation_1` are not start

@@ -1,0 +1,219 @@
+# Stellaris FTL Overhaul: vanilla events (4.6.1, events/fallen_empire_events.txt) overridden by id. For duplicate
+# event ids the game keeps the first one loaded (hence the file name). Changes are marked "Stellaris FTL Overhaul":
+#  - fallen_empires.3 (demand "abandon colonies nearby") and fallen_empires.10 (contact when bordering): also
+#    warp / wormhole neighbours (ftl_borders_by_distance). The border worlds cleansed after the demand stay vanilla.
+
+namespace = fallen_empires
+
+situation_event = {
+	id = fallen_empires.3
+	hide_window = yes
+	is_triggered_only = yes
+
+	trigger = {
+		owner = {
+			is_country_type = fallen_empire
+			is_at_war = no
+			NOT = { has_country_flag = fallen_empire_lost_war }
+			NOT = { has_country_flag = fallen_empire_sent_warning }
+			fleet_power > 100000
+			any_playable_country = {
+				is_country_type = default
+				has_communications = root.owner
+				root.owner = { opinion = { who = prev value < -99 } }
+				NOT = { root.owner = { has_opinion_modifier = { who = prev modifier = opinion_refused_fallen_empire_demand } } }
+				NOT = { has_country_flag = fe_demand_made }
+			}
+		}
+	}
+
+	immediate = {
+		owner = { set_timed_country_flag = { flag = fallen_empire_sent_warning days = 360 } }
+		random_playable_country = {
+			limit = {
+				is_country_type = default
+				has_communications = root.owner
+				root.owner = { opinion = { who = prev value < -99 } }
+				NOT = { root.owner = { has_opinion_modifier = { who = prev modifier = opinion_refused_fallen_empire_demand } } }
+				NOT = { has_country_flag = fe_demand_made }
+			}
+
+			root.owner = { set_country_flag = fe_demand_made }
+
+			# Demand - abandon holy worlds (spiritualist)
+			if = {
+				limit = {
+					root.owner = {
+						has_ai_personality_behaviour = holy_planets
+					}
+					is_valid_target_fe_cleanse_holy_worlds = yes
+				}
+				country_event = { id = fallen_empires.4 scopes = { from = root.owner } }
+			}
+
+			# Demand - ban AI research (spiritualist)
+			else_if = {
+				limit = {
+					root.owner = {
+						is_fanatic_spiritualist = yes
+					}
+					is_valid_target_fe_stop_ai = yes
+				}
+				country_event = { id = fallen_empires.5 scopes = { from = root.owner } }
+			}
+
+			# Demand - ban slavery and purging (xenophile)
+			else_if = {
+				limit = {
+					root.owner = {
+						is_fanatic_xenophile = yes
+					}
+					is_valid_target_fe_stop_atrocities = yes
+				}
+				country_event = { id = fallen_empires.6 scopes = { from = root.owner } }
+			}
+
+			# Demand - abandon colonies nearby (xenophobe)
+			else_if = {
+				limit = {
+					root.owner = {
+						has_ai_personality_behaviour = demands_clear_borders
+					}
+					OR = {
+						any_system_within_border = {
+							root.owner = {
+								any_system_within_border = {
+									has_hyperlane_to = prevprev
+								}
+							}
+						}
+						# Stellaris FTL Overhaul: borders by distance (warp / wormhole)
+						ftl_borders_by_distance = { COUNTRY = root.owner }
+					}
+				}
+				country_event = { id = fallen_empires.7 scopes = { from = root.owner } }
+			}
+
+			# Demand - prostrate yourself, mere mortal!
+			else_if = {
+				limit = {
+					NOR = {
+						has_modifier = humiliated
+						has_modifier = humiliated_cosmogenesis
+					}
+				}
+				country_event = { id = fallen_empires.8 scopes = { from = root.owner } }
+			}
+		}
+	}
+}
+
+situation_event = {
+	id = fallen_empires.10
+	hide_window = yes
+	is_triggered_only = yes
+
+	trigger = {
+		owner = {
+			OR = {
+				is_country_type = fallen_empire
+				is_country_type = awakened_fallen_empire
+			}
+			OR = {
+				has_origin = origin_fallen_empire
+				AND = {
+					has_country_flag = first_hive_fe_fragment
+					has_origin = origin_fallen_empire_hive
+				}
+			}
+			is_at_war = no
+			any_playable_country = {
+				OR = {
+					is_country_type = default
+					is_country_type = fallen_empire
+				}
+				NOT = { has_communications = root.owner }
+				OR = {
+					AND = {
+						root.owner = { has_ai_personality = fallen_empire_spiritualist }
+						any_owned_planet = {
+							has_modifier = "holy_planet"
+						}
+					}
+					AND = {
+						root.owner = { has_ai_personality = fallen_empire_materialist }
+						OR = {
+							has_technology = tech_sapient_ai
+							has_technology = tech_synthetic_workers
+						}
+						any_system_within_border = {
+							distance = {
+								source = root.owner.capital_scope
+								max_distance <= 200
+							}
+						}
+					}
+					# if we're both fallen empires, we know of each other
+					is_country_type = fallen_empire
+					# Stellaris FTL Overhaul: borders by distance (warp / wormhole)
+					ftl_borders_by_distance = { COUNTRY = root.owner }
+					# also contact if we border them
+					any_system_within_border = {
+						any_neighbor_system = {
+							has_hyperlane_to = prev
+							is_owned_by = root.owner
+						}
+					}
+				}
+			}
+		}
+	}
+
+	immediate = {
+		random_playable_country = {
+			limit = {
+				OR = {
+					is_country_type = default
+					is_country_type = fallen_empire
+				}
+				NOT = { has_communications = root.owner }
+				OR = {
+					AND = {
+						root.owner = { has_ai_personality = fallen_empire_spiritualist }
+						any_owned_planet = {
+							has_modifier = "holy_planet"
+						}
+					}
+					AND = {
+						root.owner = { has_ai_personality = fallen_empire_materialist }
+						OR = {
+							has_technology = tech_sapient_ai
+							has_technology = tech_synthetic_workers
+						}
+						any_system_within_border = {
+							distance = {
+								source = root.owner.capital_scope
+								max_distance <= 200
+							}
+						}
+					}
+					# if we're both fallen empires, we know of each other
+					is_country_type = fallen_empire
+					# Stellaris FTL Overhaul: borders by distance (warp / wormhole)
+					ftl_borders_by_distance = { COUNTRY = root }
+					# also contact if we border them
+					any_system_within_border = {
+						any_neighbor_system = {
+							has_hyperlane_to = prev
+							is_owned_by = root
+						}
+					}
+				}
+			}
+
+			establish_communications_no_message = root.owner
+			root.owner = { save_event_target_as = contact_empire }
+			country_event = { id = action.1 }
+		}
+	}
+}
