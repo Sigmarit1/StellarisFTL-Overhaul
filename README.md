@@ -20,6 +20,22 @@ game — **hyperspace, warp and wormholes** — with their own rules, as in Stel
   hyperlane-based rules (outpost cost, sectors, AI expansion, claims and threats, borders) count jumps
   over hidden warp anchors up to `NEIGHBOR_DISTANCE` apart; sensors spread by distance.
 
+**Choosing the FTL method in the empire designer**
+
+![Choosing the FTL method](docs/images/ftl_choice.gif)
+
+**Warp jump**
+
+![Warp jump](docs/images/warp_drive.gif)
+
+**Wormhole jump**
+
+![Wormhole jump](docs/images/wormhole.gif)
+
+**An FTL inhibitor catches a warp jump**
+
+![FTL inhibitor](docs/images/inhibitor.gif)
+
 The mod has two parts, and both are required:
 
 1. **`version.dll`** — the code part (this repository's `src/`). It is loaded by the game from its
@@ -196,6 +212,22 @@ Interactive and is used under its rules for user-made content; it is not covered
   подавители. У варп- и червоточинных империй правила «по гиперлиниям» (цена аванпоста, секторы, расширение,
   претензии и угрозы ИИ, границы) считают прыжки по скрытым варп-якорям не дальше `NEIGHBOR_DISTANCE`;
   сенсоры — по расстоянию.
+
+**Выбор способа FTL в конструкторе империи**
+
+![Выбор способа FTL](docs/images/ftl_choice.gif)
+
+**Варп-прыжок**
+
+![Варп-прыжок](docs/images/warp_drive.gif)
+
+**Прыжок через червоточину**
+
+![Прыжок через червоточину](docs/images/wormhole.gif)
+
+**Подавитель FTL перехватывает варп-прыжок**
+
+![Подавитель FTL](docs/images/inhibitor.gif)
 
 У мода две части, нужны обе:
 
