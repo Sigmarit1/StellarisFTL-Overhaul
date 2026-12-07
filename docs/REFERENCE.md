@@ -344,8 +344,8 @@ For **everybody**:
 - FTL inhibitors catch jumps through bypasses with `ftl_overhaul_inhibitable = line` / `reach` (warp anchors,
   wormhole stations) at the start of the jump: the fleet ends up at the edge of the inhibitor's system,
   orders are cancelled, a message is sent — unless the target is the inhibitor's system; vanilla
-  bypasses are not caught; fleet routes go around jumps a hostile inhibitor would catch on the way, when
-  there is another way (outpost cost, sectors and other country paths ignore inhibitors);
+  bypasses are not caught; inhibitors do not change path finding (fleet routes, outpost cost, sectors and
+  other country paths ignore them);
 - an FTL magnet pulls fleets arriving through bypasses with `ftl_overhaul_magnetic = yes` (and, as in
   vanilla, by hyperlane);
 - no fleets with mixed FTL types;

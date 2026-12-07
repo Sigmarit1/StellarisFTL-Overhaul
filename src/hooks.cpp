@@ -1268,8 +1268,6 @@ std::atomic<long long> g_cache_stale{0};
 long long StationSignature();
 std::int64_t WormholeRange(std::uint32_t country_id);
 
-std::uint32_t InhibitorStamp(std::uintptr_t fleet);  // hostile inhibitors of the owner (inhibitor code)
-
 std::uint32_t WormholeStamp(std::uintptr_t fleet) {
     const std::uint32_t owner = game::FleetOwnerId(fleet);
     std::uint64_t h = 1469598103934665603ULL;
@@ -1366,11 +1364,6 @@ std::uintptr_t* __fastcall HookPathQueryParamsInit(std::uintptr_t* out, std::uin
         }
         q->params = reinterpret_cast<std::uintptr_t>(out);
         q->stamp = info.type == Ftl::kWormhole ? WormholeStamp(fleet) : WarpStamp(info.warp_range);
-        // routes avoid the owner's hostile inhibitors: their set is part of the stamp
-        if (const std::uint32_t inh = InhibitorStamp(fleet); inh != 0) {
-            const std::uint32_t h = (q->stamp ^ (inh * 0xC2B2AE35u)) & 0xffffffu;
-            q->stamp = h != 0 ? h : 1;
-        }
         // a trapped fleet (FTL inhibitor) has other paths than the free ones: own stamp
         std::uint32_t trap_system = 0xffffffffu, trap_to = 0xffffffffu;
         FleetTrap(fleet, &trap_system, &trap_to);
@@ -1804,8 +1797,6 @@ bool SafeAnchorEdgeCost(std::uintptr_t system, int edge, std::int64_t* cost) {
     }
 }
 
-std::int64_t InhibitorEdgePenalty(std::uintptr_t fleet, std::uintptr_t system, int edge);  // inhibitor code below
-
 std::int64_t* __fastcall HookStepTime(std::int64_t* out, std::uintptr_t system, std::uintptr_t x, int edge) {
     std::int64_t* r = g_orig_step_time(out, system, x, edge);
     if (!t_active.on && out != nullptr && system != 0 && g_edge_cost_base_var != 0) {
@@ -1814,9 +1805,6 @@ std::int64_t* __fastcall HookStepTime(std::int64_t* out, std::uintptr_t system, 
         std::int64_t c = 0;
         if (SafeAnchorEdgeCost(system, edge, &c)) *out = c;
         return r;
-    }
-    if (t_active.on && out != nullptr && system != 0 && t_active.rules.ftl != Ftl::kHyper) {
-        *out += InhibitorEdgePenalty(t_last.fleet, system, edge);  // routes around hostile inhibitors
     }
     if (!t_active.on || t_active.rules.ftl != Ftl::kWarp || t_active.rules.warp_speed <= 0 ||
         out == nullptr || system == 0) {
@@ -3602,80 +3590,6 @@ std::uint32_t CatchingInhibitor(std::uintptr_t fleet, std::uintptr_t country, st
         }
     }
     return best;
-}
-
-// ---- Fleet routes around hostile inhibitors (user decision 2026-12-06) ----
-// In a fleet's path search a bypass jump that a hostile inhibitor would catch on the way (the same rule as
-// at the start of the jump: CatchingInhibitor) costs kInhibitorCatchCost extra, so the route goes around
-// the inhibitor's reach when it can; a jump into the inhibitor's system, out of it, or with no other way is
-// still possible (and caught as before). Country plans (path caches without a fleet) are unchanged.
-// The hostile inhibitors of the fleet's owner are part of the path cache stamp (InhibitorStamp).
-constexpr std::int64_t kInhibitorCatchCost = 10000000000000LL;  // far above real paths, below forbidden edges
-struct InhCountryCache {
-    std::uintptr_t country = 0;
-    std::int64_t date = -2;
-    std::uint64_t gen = 0;
-    std::vector<InhibitorSystem> list;  // systems with an inhibitor hostile to the country
-    std::uint32_t stamp = 0;            // 0 = none
-};
-thread_local InhCountryCache t_inh_cc;
-std::atomic<long long> g_inh_route_penalties{0};
-
-const InhCountryCache& HostileInhibitorsFor(std::uintptr_t country) {
-    const std::int64_t date = SafeGameDate();
-    const std::uint64_t gen = game::GalaxyGeneration();
-    if (t_inh_cc.country == country && t_inh_cc.date == date && t_inh_cc.gen == gen) return t_inh_cc;
-    t_inh_cc.country = country;
-    t_inh_cc.date = date;
-    t_inh_cc.gen = gen;
-    t_inh_cc.list.clear();
-    t_inh_cc.stamp = 0;
-    if (country == 0 || SafeIgnoresInhibitors(country) || IsMonsterCountry(country)) return t_inh_cc;
-    std::uint64_t h = 1469598103934665603ULL;
-    for (const InhibitorSystem& e : InhibitorSystems()) {
-        const double r = HostileInhibitorRadius(e, country);
-        if (r <= 0) continue;
-        t_inh_cc.list.push_back(e);
-        for (std::uint64_t v : {static_cast<std::uint64_t>(e.system), static_cast<std::uint64_t>(r * 1000.0)}) {
-            h = (h ^ v) * 1099511628211ULL;
-        }
-    }
-    if (!t_inh_cc.list.empty()) {
-        const auto st = static_cast<std::uint32_t>((h ^ (h >> 29)) & 0xffffffu);
-        t_inh_cc.stamp = st != 0 ? st : 1;
-    }
-    return t_inh_cc;
-}
-
-std::uint32_t InhibitorStamp(std::uintptr_t fleet) {
-    if (fleet == 0) return 0;
-    return HostileInhibitorsFor(game::CountryFromId(game::FleetOwnerId(fleet))).stamp;
-}
-
-std::uint32_t SafeTlsExitId(int i);
-std::int64_t JumpReach(std::uintptr_t fleet, std::uintptr_t bypass, std::uint32_t from, std::uint32_t to,
-                       std::uint32_t* center);
-
-std::int64_t InhibitorEdgePenalty(std::uintptr_t fleet, std::uintptr_t system, int edge) {
-    if (fleet == 0 || system == 0) return 0;
-    const int lanes = static_cast<int>(SafeReadPtr(system + 0x65c) & 0xffffffffu);
-    if (edge < lanes) return 0;
-    const std::uintptr_t country = game::CountryFromId(game::FleetOwnerId(fleet));
-    const InhCountryCache& c = HostileInhibitorsFor(country);
-    if (c.list.empty()) return 0;
-    const std::uint32_t id = SafeTlsExitId(edge - lanes);
-    if (id == 0xffffffffu) return 0;
-    const std::uintptr_t bypass = game::BypassFromId(id);
-    if (bypass == 0) return 0;
-    const int mode = types::BypassInhibitable(game::BypassType(bypass));
-    if (mode <= 0) return 0;
-    const std::uint32_t from = game::SystemId(system), to = game::BypassSystemId(bypass);
-    if (from == to || to == 0xffffffffu) return 0;
-    std::uint32_t center = from;
-    const std::int64_t reach = mode == 2 ? JumpReach(fleet, bypass, from, to, &center) : 0;
-    if (CatchingInhibitor(fleet, country, from, to, c.list, center, reach) == 0xffffffffu) return 0;
-    [[maybe_unused]] const long long penalties = g_inh_route_penalties.fetch_add(1, std::memory_order_relaxed);
-    return kInhibitorCatchCost;
 }
 
 // A coordinate inside a system (the route target): a copy of a waypoint coordinate (vtable +0,

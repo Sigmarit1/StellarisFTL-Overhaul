@@ -16,7 +16,7 @@ game — **hyperspace, warp and wormholes** — with their own rules, as in Stel
 - **Hyperspace:** the usual hyperlanes.
 - Each empire picks its FTL method in the empire designer; the game setup screen chooses which
   methods are allowed. FTL inhibitors and FTL magnets (the 1.9 subspace snare) catch warp and
-  wormhole jumps, and fleet routes go around hostile inhibitors. For warp and wormhole empires the
+  wormhole jumps. For warp and wormhole empires the
   hyperlane-based rules (outpost cost, sectors, AI expansion, claims and threats, borders) count jumps
   over hidden warp anchors up to `NEIGHBOR_DISTANCE` apart; sensors spread by distance.
 
@@ -208,8 +208,8 @@ Interactive and is used under its rules for user-made content; it is not covered
   генератора; флоты перемещаются между ними.
 - **Гипер:** обычные гиперлинии.
 - Способ FTL выбирается в конструкторе империи; на экране новой игры — какие способы разрешены.
-  Подавители FTL и FTL-магниты ловят варп- и червоточинные прыжки, маршруты флотов обходят враждебные
-  подавители. У варп- и червоточинных империй правила «по гиперлиниям» (цена аванпоста, секторы, расширение,
+  Подавители FTL и FTL-магниты ловят варп- и червоточинные прыжки.
+  У варп- и червоточинных империй правила «по гиперлиниям» (цена аванпоста, секторы, расширение,
   претензии и угрозы ИИ, границы) считают прыжки по скрытым варп-якорям не дальше `NEIGHBOR_DISTANCE`;
   сенсоры — по расстоянию.
 
