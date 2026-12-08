@@ -19,6 +19,11 @@ game — **hyperspace, warp and wormholes** — with their own rules, as in Stel
   wormhole jumps. For warp and wormhole empires the
   hyperlane-based rules (outpost cost, sectors, AI expansion, claims and threats, borders) count jumps
   over hidden warp anchors up to `NEIGHBOR_DISTANCE` apart; sensors spread by distance.
+- Warp and wormhole jumps leave and enter a system at its outer edge, on the side of the other system
+  (wormhole stations: at the station).
+- The empire selection screen shows the FTL method of each empire (picture, name and description) where the
+  origin was; the origin is shown below the government and species panels.
+- Without the hyperdrive technology the hyperlanes are hidden on the galaxy map and their arrows in the system view.
 
 **Choosing the FTL method in the empire designer**
 
@@ -181,7 +186,7 @@ fallback in your yml (`FTLO_VAL_...: "?"`).
 
 The mod changes vanilla objects by overriding only those objects (events by id, other objects by key), so the rest
 of the vanilla files stays as in the game. A few files are whole copies of vanilla files with the mod's changes
-(FTL drives, hull sizes, the empire designer and galaxy map bottom bar GUI, the sensor range shader). Everything is
+(the empire designer, empire selection and galaxy map bottom bar GUI, the sensor range shader). Everything is
 ready to use; nothing has to be run to install the mod.
 
 ## License
@@ -212,6 +217,11 @@ Interactive and is used under its rules for user-made content; it is not covered
   У варп- и червоточинных империй правила «по гиперлиниям» (цена аванпоста, секторы, расширение,
   претензии и угрозы ИИ, границы) считают прыжки по скрытым варп-якорям не дальше `NEIGHBOR_DISTANCE`;
   сенсоры — по расстоянию.
+- Варп- и червоточинные прыжки уходят из системы и входят в неё на внешнем краю, со стороны другой системы
+  (у станции червоточин — у станции).
+- В окне выбора империи на месте происхождения показан способ FTL империи (картинка, название, описание);
+  происхождение — под панелями правительства и вида.
+- Без технологии гипердвигателя гиперлинии скрыты на карте галактики, а их стрелки — в виде системы.
 
 **Выбор способа FTL в конструкторе империи**
 
@@ -351,8 +361,8 @@ DLL добавляет свои скриптовые ключи; без DLL иг
 ## Файлы на основе ванильных
 
 Мод меняет ванильные объекты, переопределяя только их (события — по id, остальное — по ключу), остальное в
-ванильных файлах остаётся как в игре. Несколько файлов — целые копии ванильных с правками мода (двигатели FTL,
-корпуса, GUI конструктора империи и нижней панели карты, шейдер кругов). Всё готово к работе; для установки мода
+ванильных файлах остаётся как в игре. Несколько файлов — целые копии ванильных с правками мода (GUI
+конструктора империи, окна выбора империи и нижней панели карты, шейдер кругов). Всё готово к работе; для установки мода
 ничего запускать не нужно.
 
 ## Лицензия

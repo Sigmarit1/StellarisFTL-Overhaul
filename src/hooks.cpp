@@ -1095,6 +1095,45 @@ CountryCtx MakeCountryCtx(std::uintptr_t country) {
     return c;
 }
 
+// Hyperspace rule of a search without a fleet (rules[0] = kHyper, no owner, no range): the answer of KeepExit
+// depends only on the bypass type (users mask, class) except for gate links (self link check) - cached per
+// thread by type (a handful of types; the type objects live as long as the game's database).
+// 1 = keep, 0 = drop, 2 = ask KeepExit (gate link / unreadable).
+struct HyperTypeDecision {
+    std::uintptr_t type;
+    std::uint8_t decision;
+    types::BypassClass cls;
+};
+thread_local HyperTypeDecision t_hyper_types[32];
+thread_local int t_hyper_type_count = 0;
+
+inline const HyperTypeDecision& HyperDecisionForType(std::uintptr_t type) {
+    for (int i = 0; i < t_hyper_type_count; ++i) {
+        if (t_hyper_types[i].type == type) return t_hyper_types[i];
+    }
+    HyperTypeDecision d{type, 2, types::BypassClass::kVanilla};
+    if (type != 0) {
+        d.cls = types::ClassifyBypassType(type);
+        if (d.cls != types::BypassClass::kWormholeGateLink) {
+            if (!types::BypassUsableBy(type, Ftl::kHyper)) {
+                d.decision = 0;
+            } else if (d.cls == types::BypassClass::kVanilla || d.cls == types::BypassClass::kHyperRelay ||
+                       d.cls == types::BypassClass::kWarpOwnRange) {
+                d.decision = 1;
+            } else {
+                d.decision = 0;  // warp node / wormhole station: not for hyperspace rules
+            }
+        }
+    }
+    if (t_hyper_type_count < 32) {
+        t_hyper_types[t_hyper_type_count++] = d;
+        return t_hyper_types[t_hyper_type_count - 1];
+    }
+    static thread_local HyperTypeDecision spare;
+    spare = d;
+    return spare;
+}
+
 int SafeCompactExitsNoFleet(std::uintptr_t tls, const ExitArray& a, const Rules* rules, int nrules, const game::Pos* from) {
     int removed = 0;
     __try {
@@ -1103,6 +1142,27 @@ int SafeCompactExitsNoFleet(std::uintptr_t tls, const ExitArray& a, const Rules*
             const std::uint32_t id = a.data[i];
             const std::uintptr_t bypass = game::BypassFromId(id);
             bool keep = false;
+            // fast path: the hyperspace rule by the type (rules[0] is always kHyper without an owner here, except
+            // for an AI conquest path, which passes its own rules)
+            if (bypass != 0 && rules[0].ftl == Ftl::kHyper && rules[0].owner == 0xffffffffu) {
+                const HyperTypeDecision& d = HyperDecisionForType(game::BypassType(bypass));
+                if (d.decision != 2) {
+                    keep = d.decision == 1;
+                    if (!keep && nrules > 1 && (d.cls == types::BypassClass::kWormholeStation ||
+                                                d.cls == types::BypassClass::kWarpNode)) {
+                        int oor = 0;
+                        std::int64_t d2 = -1;
+                        bool own_range = false;
+                        keep = KeepExit(bypass, rules[1], from, &oor, &d2, &own_range);
+                    }
+                    if (keep) {
+                        a.data[w++] = id;
+                    } else {
+                        ++removed;
+                    }
+                    continue;
+                }
+            }
             for (int r = 0; r < nrules && !keep; ++r) {
                 int oor = 0;
                 std::int64_t d2 = -1;
@@ -1161,14 +1221,133 @@ int SafeCompactExitsCountryFtl(std::uintptr_t tls, const ExitArray& a, const gam
     return removed;
 }
 
+// Result cache of the two fixed rule sets of searches without a fleet (0: hyperspace rules, 1: a warp / wormhole
+// country's own edges): their answer for an exit depends only on the bypass (type, hidden anchor, its system) and
+// on the system searched from, so the same exit list of a system always gives the same kept list. Per thread,
+// per system: the exit ids the game gave and the ids kept; a list that differs is filtered again. Cleared when
+// the galaxy changes (bypass ids are unique per object: a new or deleted bypass gives another list).
+// Measured 2026-12-07: this filter took ~90 % of a core (2.9 us per call, ~10^6 calls per second).
+struct NoFleetExitEntry {
+    std::vector<std::uint32_t> in, out;  // the exit ids the game gave, the ids kept
+    std::vector<std::int64_t> len;       // per kept exit: hidden anchor edge length (straight distance), -1 = not one
+};
+struct NoFleetExitCache {
+    std::uint64_t gen = 0;
+    std::unordered_map<std::uint32_t, NoFleetExitEntry> lists;  // system id -> entry
+};
+thread_local NoFleetExitCache t_nofleet_cache[2];
+std::atomic<long long> g_nofleet_cache_hits{0}, g_nofleet_cache_misses{0};
+
+// The kept exits of the system last filtered through the cache on this thread with their anchor edge lengths:
+// the edge cost (HookStepTime, called right after for each edge of that node) takes the length from here instead
+// of looking up the bypass, both systems and a square root for every edge again.
+constexpr int kMaxNoFleetLens = 1024;
+struct NoFleetLens {
+    std::uintptr_t system = 0;
+    int count = 0;
+    std::uint32_t id[kMaxNoFleetLens];
+    std::int64_t len[kMaxNoFleetLens];
+};
+thread_local NoFleetLens t_nofleet_lens;
+
+void SetNoFleetLens(std::uintptr_t system, const NoFleetExitEntry& e) {
+    const int n = static_cast<int>(e.out.size());
+    if (n > kMaxNoFleetLens || e.len.size() != e.out.size()) {
+        t_nofleet_lens.system = 0;
+        return;
+    }
+    if (n > 0) {
+        std::memcpy(t_nofleet_lens.id, e.out.data(), static_cast<std::size_t>(n) * 4);
+        std::memcpy(t_nofleet_lens.len, e.len.data(), static_cast<std::size_t>(n) * 8);
+    }
+    t_nofleet_lens.count = n;
+    t_nofleet_lens.system = system;
+}
+
+void SafeExitLengths(const std::uint32_t* ids, int n, const game::Pos& from, std::int64_t* len) {
+    for (int i = 0; i < n; ++i) len[i] = -1;
+    __try {
+        for (int i = 0; i < n; ++i) {
+            const std::uintptr_t bypass = game::BypassFromId(ids[i]);
+            if (bypass == 0 || !IsHiddenAnchorPtr(bypass)) continue;
+            game::Pos q{};
+            if (!game::SystemPositionById(game::BypassSystemId(bypass), &q)) continue;
+            const std::int64_t dx = from.x - q.x, dy = from.y - q.y;
+            len[i] = static_cast<std::int64_t>(ISqrt(static_cast<std::uint64_t>(dx * dx) + static_cast<std::uint64_t>(dy * dy)));
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
+bool SafeCachedExits(std::uintptr_t tls, const ExitArray& a, const NoFleetExitEntry& e, int* removed) {
+    __try {
+        if (static_cast<int>(e.in.size()) != a.count || e.in.empty()) return false;
+        if (std::memcmp(e.in.data(), a.data, static_cast<std::size_t>(a.count) * 4) != 0) return false;
+        const int out = static_cast<int>(e.out.size());
+        if (out > 0) std::memcpy(a.data, e.out.data(), static_cast<std::size_t>(out) * 4);
+        *reinterpret_cast<int*>(tls + kTlsExitCount) = out;
+        *removed = a.count - out;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// Filters with `filter` (0 hyperspace, 1 country FTL) through the cache; returns the number of exits removed
+// (-1 on error). Leaves the kept exits' anchor edge lengths for the edge cost (t_nofleet_lens).
+template <class Fn>
+int CachedNoFleetFilter(int filter, std::uintptr_t system, std::uintptr_t tls, const ExitArray& a, Fn&& compute) {
+    const std::uint32_t system_id = game::SystemId(system);
+    t_nofleet_lens.system = 0;
+    NoFleetExitCache& c = t_nofleet_cache[filter];
+    const std::uint64_t gen = game::GalaxyGeneration();
+    if (c.gen != gen) {
+        c.lists.clear();
+        c.gen = gen;
+    }
+    NoFleetExitEntry& e = c.lists[system_id];
+    int removed = 0;
+    if (SafeCachedExits(tls, a, e, &removed)) {
+        thread_local int hits = 0;
+        if (++hits >= 4096) {
+            g_nofleet_cache_hits.fetch_add(hits, std::memory_order_relaxed);
+            hits = 0;
+        }
+        SetNoFleetLens(system, e);
+        return removed;
+    }
+    thread_local int misses = 0;
+    if (++misses >= 256) {
+        g_nofleet_cache_misses.fetch_add(misses, std::memory_order_relaxed);
+        misses = 0;
+    }
+    if (a.count > 4096) return compute();
+    e.in.assign(a.data, a.data + a.count);  // the list the game gave (before the filter compacts it)
+    removed = compute();
+    if (removed < 0) {
+        e.in.clear();
+        e.out.clear();
+        e.len.clear();
+        return removed;
+    }
+    const int out = a.count - removed;
+    e.out.assign(a.data, a.data + out);
+    e.len.assign(static_cast<std::size_t>(out), -1);
+    game::Pos from{};
+    if (out > 0 && game::SystemPositionById(system_id, &from)) SafeExitLengths(e.out.data(), out, from, e.len.data());
+    SetNoFleetLens(system, e);
+    return removed;
+}
+
 void FilterExitsNoFleet(std::uintptr_t system) {
     const std::uintptr_t tls = game::ExeTlsBlock();
     ExitArray a{};
     if (tls == 0 || !SafeExitArray(tls, &a) || a.count <= 0) return;
     if (t_country_ctx.on && t_country_ctx.ftl && !t_conquest.on) {
         game::Pos from{};
-        if (game::SystemPositionById(game::SystemId(system), &from)) {
-            SafeCompactExitsCountryFtl(tls, a, from);
+        const std::uint32_t sid = game::SystemId(system);
+        if (game::SystemPositionById(sid, &from)) {
+            CachedNoFleetFilter(1, system, tls, a, [&] { return SafeCompactExitsCountryFtl(tls, a, from); });
             return;
         }
     }
@@ -1191,15 +1370,32 @@ void FilterExitsNoFleet(std::uintptr_t system) {
             n = 2;
         }
     }
-    const int removed = SafeCompactExitsNoFleet(tls, a, rules, n, pfrom);
+    // the plain hyperspace rule set (no conquest path, no own wormhole stations) through the result cache
+    const bool plain = n == 1 && !t_conquest.on;
+    if (!plain) t_nofleet_lens.system = 0;
+    const int removed = plain ? CachedNoFleetFilter(0, system, tls, a,
+                                                    [&] { return SafeCompactExitsNoFleet(tls, a, rules, n, pfrom); })
+                              : SafeCompactExitsNoFleet(tls, a, rules, n, pfrom);
     if (removed > 0) {
-        [[maybe_unused]] const long long total = g_exits_removed_nofleet.fetch_add(removed, std::memory_order_relaxed);
+        // counted per thread and added to the shared total in batches: a shared atomic on every call made the
+        // worker threads fight over one cache line (this hook runs ~10^6 times per second)
+        thread_local long long pending = 0;
+        thread_local int pending_calls = 0;
+        pending += removed;
+        [[maybe_unused]] long long total = 0;
+        if (++pending_calls >= 4096) {
+            total = g_exits_removed_nofleet.fetch_add(pending, std::memory_order_relaxed);
+            pending = 0;
+            pending_calls = 0;
+        }
         static std::atomic<int> logs{0};
     }
 }
 
 void __fastcall HookBuildBypassExits(std::uintptr_t system) {
-    g_orig_build_exits(system);
+    {
+        g_orig_build_exits(system);
+    }
     if (!t_active.on) {
         FilterExitsNoFleet(system);
         return;
@@ -1772,6 +1968,15 @@ constexpr std::int64_t kForbiddenEdgeCost = 1000000000000000LL;  // far above an
 std::uintptr_t g_edge_cost_base_var = 0;     // DAT_143389728
 std::uintptr_t g_edge_cost_divisor_var = 0;  // DAT_143389710
 
+// Cost of an anchor edge of length `len` (fixed point map units): the hyperlane formula of EdgeCost.
+std::int64_t AnchorCostFromLength(std::int64_t len) {
+    const std::int64_t base = *reinterpret_cast<const std::int64_t*>(g_edge_cost_base_var) + 100000;
+    const std::int64_t div = *reinterpret_cast<const std::int64_t*>(g_edge_cost_divisor_var);
+    if (div == 0) return base + 0xffffffffLL;
+    if (div < 10000000000LL) return base + len * 100000 / div;
+    return base + len / (div / 100000 != 0 ? div / 100000 : 1);
+}
+
 bool SafeAnchorEdgeCost(std::uintptr_t system, int edge, std::int64_t* cost) {
     __try {
         const int lanes = *reinterpret_cast<const int*>(system + 0x65c);
@@ -1787,10 +1992,7 @@ bool SafeAnchorEdgeCost(std::uintptr_t system, int edge, std::int64_t* cost) {
         }
         const std::int64_t dx = p.x - q.x, dy = p.y - q.y;
         const auto len = static_cast<std::int64_t>(ISqrt(static_cast<std::uint64_t>(dx * dx) + static_cast<std::uint64_t>(dy * dy)));
-        const std::int64_t base = *reinterpret_cast<const std::int64_t*>(g_edge_cost_base_var) + 100000;
-        const std::int64_t div = *reinterpret_cast<const std::int64_t*>(g_edge_cost_divisor_var);
-        *cost = div == 0 ? base + 0xffffffffLL : base + len / (div / 100000 != 0 ? div / 100000 : 1);
-        if (div != 0 && div < 10000000000LL) *cost = base + len * 100000 / div;
+        *cost = AnchorCostFromLength(len);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -1803,6 +2005,17 @@ std::int64_t* __fastcall HookStepTime(std::int64_t* out, std::uintptr_t system, 
         // search without a fleet (country path caches, ...): a hidden anchor edge costs like a hyperlane of the
         // same length - a property of the edge, whoever searches (fleet searches keep their FTL rules below)
         std::int64_t c = 0;
+        if (system == t_nofleet_lens.system) {
+            // exits of this system just filtered through the cache: the anchor length is known (or it is no anchor)
+            const int lanes = static_cast<int>(SafeReadPtr(system + 0x65c) & 0xffffffffu);
+            const int i = edge - lanes;
+            if (edge < lanes) return r;
+            if (i < t_nofleet_lens.count && SafeTlsExitId(i) == t_nofleet_lens.id[i]) {
+                const std::int64_t len = t_nofleet_lens.len[i];
+                if (len >= 0) *out = AnchorCostFromLength(len);
+                return r;
+            }
+        }
         if (SafeAnchorEdgeCost(system, edge, &c)) *out = c;
         return r;
     }
@@ -3256,28 +3469,103 @@ void __fastcall HookResolvePair(std::uintptr_t x, std::uintptr_t y, std::uintptr
     static std::atomic<int> logs{0};
 }
 
-// ---- Arrival point of wormhole jumps (user decision: inner edge of the system) ----
-// A wormhole fleet arriving at an anchor (outer edge, where the hyperlane exits also are)
-// is placed on the system's inner radius (system + 0x1218), opposite the anchor direction.
-// Into a station system it arrives at the station (unchanged). Deterministic.
+// ---- Jump points by direction (user decisions 2026-12-07) ----
+// A jump through a hidden warp anchor leaves the system and comes out of the target system on its outer edge
+// (system + 0x1220) on the side of the other system (departure: towards the target system; arrival: towards the
+// system jumped from), instead of at the anchor (one point for every direction). Ends at a wormhole station stay
+// at the station; a jump caught by an inhibitor comes out on the side it started from (the same rule: the arrival
+// side is the departure system); an FTL magnet still pulls the arrival point next to itself (MagnetArrival runs
+// after). The system view uses the galaxy's axes (as the vanilla hyperlane entry points). Integer math:
+// deterministic.
 using StepCoordFn = std::uintptr_t(__fastcall*)(std::uintptr_t step, std::uintptr_t out, char flag);
 StepCoordFn g_orig_step_coord = nullptr;
 
-void SafeWormholeArrival(std::uintptr_t step, std::uintptr_t out) {
+// Point on the outer edge of `system_id` towards `other_id` (local coordinates); false if unknown.
+bool EdgePointTowards(std::uint32_t system_id, std::uint32_t other_id, std::int64_t* x, std::int64_t* y) {
+    if (system_id == other_id || system_id == 0xffffffffu || other_id == 0xffffffffu) return false;
+    const std::uintptr_t system = game::SystemFromId(system_id);
+    if (system == 0) return false;
+    const auto outer = static_cast<std::int64_t>(SafeReadPtr(system + 0x1220));
+    if (outer <= 0 || outer > 5000 * types::kFixedOne) return false;
+    game::Pos a{}, b{};
+    if (!game::SystemPositionById(system_id, &a) || !game::SystemPositionById(other_id, &b)) return false;
+    const std::int64_t dx = b.x - a.x, dy = b.y - a.y;
+    const auto len = static_cast<std::int64_t>(ISqrt(static_cast<std::uint64_t>(dx * dx) + static_cast<std::uint64_t>(dy * dy)));
+    if (len <= 0) return false;
+    *x = outer * dx / len;
+    *y = outer * dy / len;
+    return true;
+}
+
+// Arrival: a bypass step whose exit is a hidden warp anchor (no station end); the departure system is the system
+// of the entry bypass.
+void SafeDirectionalArrival(std::uintptr_t step, std::uintptr_t out) {
     __try {
         if (*reinterpret_cast<const int*>(step + 0x38) != 1) return;
         const std::uintptr_t exit = game::BypassFromId(*reinterpret_cast<const std::uint32_t*>(step + 0x40));
-        if (exit == 0 || types::ClassifyBypassType(game::BypassType(exit)) != types::BypassClass::kWarpNode) return;
-        const std::uintptr_t fleet = game::FleetFromId(*reinterpret_cast<const std::uint32_t*>(step + 0x34));
-        if (fleet == 0 || types::FleetFtl(fleet).type != Ftl::kWormhole) return;
+        if (exit == 0 || !IsHiddenAnchorPtr(exit)) return;
+        const std::uintptr_t entry = game::BypassFromId(*reinterpret_cast<const std::uint32_t*>(step + 0x3c));
+        if (entry == 0) return;
         const std::uint32_t system_id = *reinterpret_cast<const std::uint32_t*>(out + 0x20);
-        const std::uintptr_t system = game::SystemFromId(system_id);
-        if (system == 0) return;
-        const std::int64_t inner = *reinterpret_cast<const std::int64_t*>(system + 0x1218);
-        if (inner <= 0 || inner > 5000 * types::kFixedOne) return;
-        const std::int64_t* d = kDir[(system_id + 4) % 8];
-        *reinterpret_cast<std::int64_t*>(out + 8) = inner * d[0] / 100000;
-        *reinterpret_cast<std::int64_t*>(out + 0x10) = inner * d[1] / 100000;
+        const std::uint32_t from_id = game::BypassSystemId(entry);
+        std::int64_t x = 0, y = 0;
+        if (!EdgePointTowards(system_id, from_id, &x, &y)) return;
+        *reinterpret_cast<std::int64_t*>(out + 8) = x;
+        *reinterpret_cast<std::int64_t*>(out + 0x10) = y;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
+// A jump caught by an inhibitor (defined with the inhibitor catch): the inhibitor system the fleet is redirected to,
+// 0xffffffff if none; t_catch_fleet = the fleet whose caught jump is being rebuilt on this thread.
+std::uint32_t CaughtJumpTo(std::uint32_t fleet_id);
+thread_local std::uint32_t t_catch_fleet = 0xffffffffu;
+
+// A caught jump starts where the fleet is: the redirected route must not send it to another edge point first
+// (it turned back and forth: the order to the old target came back before it reached the new point, the next start
+// was caught again).
+bool SafeCaughtDeparture(std::uintptr_t seg, std::uintptr_t out, std::uint32_t fleet_id) {
+    __try {
+        const std::uintptr_t fleet = game::FleetFromId(fleet_id);
+        if (fleet == 0) return false;
+        const std::uintptr_t pos = fleet + kFleetMove + kMovePos;
+        const std::uint32_t system_id = *reinterpret_cast<const std::uint32_t*>(out + 0x20);
+        if (*reinterpret_cast<const std::uint32_t*>(pos + 0x20) != system_id) return false;
+        const std::int64_t x = *reinterpret_cast<const std::int64_t*>(pos + 8);
+        const std::int64_t y = *reinterpret_cast<const std::int64_t*>(pos + 0x10);
+        *reinterpret_cast<std::int64_t*>(out + 8) = x;
+        *reinterpret_cast<std::int64_t*>(out + 0x10) = y;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// Departure: the approach point of a bypass step whose entry is a hidden warp anchor (segment: +0x30 target system,
+// +0x34 fleet id, +0x38 method, +0x3c entry bypass id, +0x40 exit bypass id; out: the point in the departure system).
+void SafeDirectionalDeparture(std::uintptr_t seg, std::uintptr_t out) {
+    if ((SafeReadPtr(seg + 0x38) & 0xffffffffu) == 1) {
+        const auto fleet_id = static_cast<std::uint32_t>(SafeReadPtr(seg + 0x34) & 0xffffffffu);
+        const auto to = static_cast<std::uint32_t>(SafeReadPtr(seg + 0x30) & 0xffffffffu);
+        if (fleet_id != 0xffffffffu && (t_catch_fleet == fleet_id || (to != 0xffffffffu && CaughtJumpTo(fleet_id) == to))) {
+            if (SafeCaughtDeparture(seg, out, fleet_id)) return;
+        }
+    }
+    __try {
+        if (*reinterpret_cast<const int*>(seg + 0x38) != 1) return;
+        const std::uintptr_t entry = game::BypassFromId(*reinterpret_cast<const std::uint32_t*>(seg + 0x3c));
+        if (entry == 0 || !IsHiddenAnchorPtr(entry)) return;
+        const std::uint32_t system_id = *reinterpret_cast<const std::uint32_t*>(out + 0x20);
+        if (system_id != game::BypassSystemId(entry)) return;  // the point is not in the anchor's system
+        std::uint32_t to_id = *reinterpret_cast<const std::uint32_t*>(seg + 0x30);
+        if (to_id == system_id || to_id == 0xffffffffu) {
+            const std::uintptr_t exit = game::BypassFromId(*reinterpret_cast<const std::uint32_t*>(seg + 0x40));
+            to_id = exit != 0 ? game::BypassSystemId(exit) : 0xffffffffu;
+        }
+        std::int64_t x = 0, y = 0;
+        if (!EdgePointTowards(system_id, to_id, &x, &y)) return;
+        *reinterpret_cast<std::int64_t*>(out + 8) = x;
+        *reinterpret_cast<std::int64_t*>(out + 0x10) = y;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
 }
@@ -3296,6 +3584,7 @@ std::uintptr_t __fastcall HookStepApproach(std::uintptr_t seg, std::uintptr_t ou
         }
     }
     const std::uintptr_t r = g_orig_step_approach(seg, out, single);
+    if (seg != 0 && out != 0) SafeDirectionalDeparture(seg, out);
     static std::atomic<int> logs{0};
     if (seg != 0 && out != 0 && (SafeReadPtr(seg + 0x38) & 0xffffffffu) == 1 && logs.load() < 20) {
         const auto e1 = static_cast<std::uint32_t>(SafeReadPtr(seg + 0x3c) & 0xffffffffu);
@@ -3349,7 +3638,7 @@ void MagnetArrival(std::uintptr_t step, std::uintptr_t out) {
 std::uintptr_t __fastcall HookStepCoord(std::uintptr_t step, std::uintptr_t out, char flag) {
     const std::uintptr_t r = g_orig_step_coord(step, out, flag);
     if (step != 0 && out != 0) {
-        SafeWormholeArrival(step, out);
+        SafeDirectionalArrival(step, out);
         MagnetArrival(step, out);
     }
     return r;
@@ -4060,6 +4349,17 @@ SRWLOCK g_caught_lock = SRWLOCK_INIT;
 std::unordered_map<std::uint32_t, CaughtJump> g_caught;  // fleet id -> caught jump
 std::atomic<long long> g_inh_cancels{0};
 
+std::uint32_t CaughtJumpTo(std::uint32_t fleet_id) {
+    std::uint32_t r = 0xffffffffu;
+    AcquireSRWLockShared(&g_caught_lock);
+    if (!g_caught.empty()) {
+        const auto it = g_caught.find(fleet_id);
+        if (it != g_caught.end()) r = it->second.inhibitor;
+    }
+    ReleaseSRWLockShared(&g_caught_lock);
+    return r;
+}
+
 bool SafeFleetName(std::uintptr_t obj_name, GameStr* msg_name, std::uintptr_t msg, const char* var) {
     __try {
         GameStr buf{};
@@ -4239,7 +4539,10 @@ std::uintptr_t __fastcall HookStartJump(std::uintptr_t move, std::uintptr_t wayp
     if (!SafeCopyBytes(waypoint, saved, 0x30) || !SafeMakeSystemTarget(waypoint, inh_sys, target, 0x30)) {
         return g_orig_start_jump(move, waypoint, a3, a4);
     }
+    const auto caught_id = static_cast<std::uint32_t>(SafeReadPtr(fleet + 0x30) & 0xffffffffu);
+    t_catch_fleet = caught_id;  // the rebuilt route starts where the fleet is (SafeDirectionalDeparture)
     std::uintptr_t r = g_orig_start_jump(move, reinterpret_cast<std::uintptr_t>(target), a3, a4);
+    t_catch_fleet = 0xffffffffu;
     const int count = static_cast<int>(SafeReadPtr(move + kMoveStepCount) & 0xffffffffu);
     const std::uintptr_t steps = SafeReadPtr(move + kMoveStep);
     const std::uint32_t arrive = count >= 2 && steps != 0
@@ -4987,6 +5290,87 @@ void __fastcall HookApplyDesign(std::uintptr_t country, std::uintptr_t design, c
     g_orig_apply_design(country, design, a, b, c);
 }
 
+// ---- Empire preview (empire selection / new game setup): the FTL method of the design ----
+// SpeciesPreview::Fill(view, design, ...) (0x1415c2010; window view + 0x78, gui type "species_preview" in
+// interface/new_game_setup.gui) fills the preview of a non-random design (design + 0x80 = 0) and calls the
+// origin fill at its end. After it the DLL fills our container "ftl_window" (the mod's copy of the file, where
+// the origin was): text "ftl_name" / "ftl_desc" = FTL_METHOD_<type>(_DESC), one of the pictures
+// "ftl_picture_<type>" shown. The method shown is the one the country will get: the design's choice limited by
+// the game's FTL mode; a design without a choice in the modes "all" / "warp and hyperspace" -> FTL_METHOD_RANDOM.
+// Child lookup as the game does it: window vt + 0x2a0 (container), container vt + 0xd0 (text box), + 0xe0
+// (icon); widget vt + 0x90 show, + 0x88 hide.
+Target g_preview_targets[] = {
+    {"SpeciesPreview::Fill",
+     "48 89 5C 24 08 48 89 74 24 18 48 89 7C 24 20 55 41 54 41 55 41 56 41 57 48 8D 6C 24 B0 48 81 EC 50 01 00 00 "
+     "49 8B F0 4C 8B F2 4C 8B F9 80 BA 80 00 00 00 00",
+     0x15c2010},
+};
+using PreviewFillFn = void(__fastcall*)(std::uintptr_t view, std::uintptr_t design, std::uintptr_t a3);
+using FindChildFn = std::uintptr_t(__fastcall*)(std::uintptr_t widget, GameStr* name);
+PreviewFillFn g_orig_preview_fill = nullptr;
+
+// Names longer than 15 characters are passed as not-owned pointers (MakeGameStr): nothing to free.
+std::uintptr_t SafeFindChild(std::uintptr_t widget, std::size_t slot, const char* name) {
+    __try {
+        if (widget == 0) return 0;
+        GameStr s{};
+        MakeGameStr(&s, name);
+        const auto fn = *reinterpret_cast<const FindChildFn*>(*reinterpret_cast<const std::uintptr_t*>(widget) + slot);
+        return fn(widget, &s);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
+void SafeSetLocText(std::uintptr_t textbox, const char* key) {
+    if (textbox == 0 || g_localize == nullptr || g_set_text == nullptr || g_loc_free == nullptr) return;
+    __try {
+        const StrView v{key, static_cast<std::uint32_t>(std::strlen(key)), 0, {}};
+        alignas(16) unsigned char out[0x40] = {};
+        const std::uintptr_t r = g_localize(out, &v, 0, 0);
+        if (r != 0) {
+            const StrView t{*reinterpret_cast<const char* const*>(r), *reinterpret_cast<const std::uint32_t*>(r + 8), 0, {}};
+            g_set_text(textbox, &t);
+        }
+        g_loc_free(out);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
+void SafeShowWidget(std::uintptr_t w, bool show) {
+    __try {
+        if (w == 0) return;
+        using Fn = void(__fastcall*)(std::uintptr_t);
+        const std::uintptr_t vt = *reinterpret_cast<const std::uintptr_t*>(w);
+        reinterpret_cast<Fn>(*reinterpret_cast<const std::uintptr_t*>(vt + (show ? 0x90 : 0x88)))(w);
+        // as the game does after showing a widget (origin fill 0x1415c306d): vt + 0x70 too
+        if (show) reinterpret_cast<Fn>(*reinterpret_cast<const std::uintptr_t*>(*reinterpret_cast<const std::uintptr_t*>(w) + 0x70))(w);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
+void FillPreviewFtl(std::uintptr_t view, std::uintptr_t design) {
+    if (SafeReadPtr(design + 0x80) & 0xff) return;  // random design: the game shows its own page
+    const std::uintptr_t ftl = SafeFindChild(SafeReadPtr(view + 0x78), 0x2a0, "ftl_window");
+    if (ftl == 0) return;  // another mod's new_game_setup.gui
+    // the design's own choice, not limited by the game's FTL mode (user decision); no choice: random
+    const bool random = !SafeDesignExplicit(design);
+    const int m = SafeDesignMethod(design);
+    static const char* const kNames[kFtlMethodCount] = {"FTL_METHOD_HYPERSPACE", "FTL_METHOD_WARP", "FTL_METHOD_WORMHOLE"};
+    static const char* const kPictures[kFtlMethodCount] = {"ftl_picture_hyperspace", "ftl_picture_warp",
+                                                           "ftl_picture_wormhole"};
+    static const char* const kDescs[kFtlMethodCount] = {"FTL_METHOD_HYPERSPACE_DESC", "FTL_METHOD_WARP_DESC",
+                                                        "FTL_METHOD_WORMHOLE_DESC"};
+    SafeSetLocText(SafeFindChild(ftl, 0xd0, "ftl_name"), random ? "FTL_METHOD_RANDOM" : kNames[m]);
+    SafeSetLocText(SafeFindChild(ftl, 0xd0, "ftl_desc"), random ? "FTL_METHOD_RANDOM_DESC" : kDescs[m]);
+    for (int i = 0; i < kFtlMethodCount; ++i) SafeShowWidget(SafeFindChild(ftl, 0xe0, kPictures[i]), !random && i == m);
+}
+
+void __fastcall HookPreviewFill(std::uintptr_t view, std::uintptr_t design, std::uintptr_t a3) {
+    g_orig_preview_fill(view, design, a3);
+    if (view != 0 && design != 0) FillPreviewFtl(view, design);
+}
+
 // ---- the editor ----
 std::uintptr_t VCall(std::uintptr_t obj, std::size_t slot) {
     return reinterpret_cast<ObjFn>(SafeReadPtr(SafeReadPtr(obj) + slot))(obj);
@@ -5727,6 +6111,28 @@ void HyperlaneHideTick() {
 void __fastcall HookHyperlaneRender(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d) {
     HyperlaneHideTick();
     g_orig_hl_render(a, b, c, d);
+}
+
+// ---- System view: hyperlane navigation arrows hidden for countries without tech_hyper_drive_1 ----
+// NavigationArrows::Build (navigation_arrow.cpp; this, system) clears the arrows and makes one per
+// hyperlane of the system (sys + 0x650, count + 0x65c) with the define NAVIGATION_ARROW_ENTITY. The
+// system view calls it every frame while the arrows' system (this + 0x48) is not the viewed system,
+// after clearing them (count + 0x24 = 0, system = -1). Without the technology the DLL skips the build:
+// no arrows, and the view asks again next frame, so they appear as soon as the technology is known.
+Target g_nav_targets[] = {
+    {"NavigationArrows::Build",
+     "40 57 41 54 41 56 41 57 48 83 EC 28 4C 8B F2 4C 8B F9 E8 ?? ?? ?? ?? 41 8B 96 5C 06 00 00 49 8D 4F 10 E8 ?? ?? ?? ?? "
+     "4D 63 A6 5C 06 00 00",
+     0x150c370},
+};
+using NavBuildFn = void(__fastcall*)(std::uintptr_t self, std::uintptr_t system);
+NavBuildFn g_orig_nav_build = nullptr;
+
+void __fastcall HookNavArrowsBuild(std::uintptr_t self, std::uintptr_t system) {
+    if (self != 0 && system != 0 && PlayerLacksHyperdrive()) {
+        return;
+    }
+    g_orig_nav_build(self, system);
 }
 
 void SafeEnableWidget(std::uintptr_t w, bool enable) {
@@ -10433,6 +10839,17 @@ bool Install(bool dry_run) {
             FTL_LOG("ftl method: hooks not created: feature disabled");
         } else {
             for (const H& h : hs) MH_QueueEnableHook(reinterpret_cast<LPVOID>(OptAddr(h.name)));
+            // the FTL method in the empire preview (optional)
+            const sig::Match pm = sig::Find(g_preview_targets[0].sig);
+            FTL_LOG("sig %-26s matches=%d rva=0x%llx", g_preview_targets[0].name, pm.count,
+                    static_cast<unsigned long long>(pm.address ? pm.address - sig::ModuleBase() : 0));
+            if (pm.count == 1 && CreateHook("SpeciesPreview::Fill", pm.address, reinterpret_cast<void*>(&HookPreviewFill),
+                                            reinterpret_cast<void**>(&g_orig_preview_fill))) {
+                g_preview_targets[0].address = pm.address;
+                MH_QueueEnableHook(reinterpret_cast<LPVOID>(pm.address));
+            } else {
+                FTL_LOG("empire preview: the FTL method is not shown on this build");
+            }
         }
     } else {
         FTL_LOG("ftl method: signatures not found: the designer tab is disabled");
@@ -11044,6 +11461,19 @@ bool Install(bool dry_run) {
                        reinterpret_cast<void**>(&g_orig_toolbar_update))) {
             MH_QueueEnableHook(reinterpret_cast<LPVOID>(g_hl_targets[1].address));
         }
+        // system view arrows (needs the player / technology lookup resolved above)
+        const sig::Match nm = sig::Find(g_nav_targets[0].sig);
+        FTL_LOG("sig %-26s matches=%d rva=0x%llx", g_nav_targets[0].name, nm.count,
+                static_cast<unsigned long long>(nm.address ? nm.address - sig::ModuleBase() : 0));
+        if (nm.count == 1) {
+            g_nav_targets[0].address = nm.address;
+            if (CreateHook("NavigationArrows::Build", nm.address, reinterpret_cast<void*>(&HookNavArrowsBuild),
+                           reinterpret_cast<void**>(&g_orig_nav_build))) {
+                MH_QueueEnableHook(reinterpret_cast<LPVOID>(nm.address));
+            }
+        } else {
+            FTL_LOG("system view: hyperlane arrow hiding not available on this build");
+        }
     } else {
         FTL_LOG("hyperlanes: hiding not available on this build");
     }
@@ -11182,6 +11612,8 @@ void LogStats() {
     FTL_LOG("stats: ai fleet target searches %lld, targets reached %lld; exits removed in searches without a fleet %lld; enemy station targets %lld; conquest paths by FTL %lld; interior checks by distance %lld; transport paths by FTL %lld; threat sorts by distance %lld; target border rescaled %lld; inhibitor catches %lld, orders cancelled by inhibitors / magnets %lld, magnet pulls %lld",
             g_bfs_calls.load(), g_bfs_found.load(), g_exits_removed_nofleet.load(), g_station_targets.load(), g_conquest_paths.load(),
             g_interior_calls.load(), g_transport_paths.load(), g_threat_sorts.load(), g_border_rescaled.load(), g_inh_catches.load(), g_inh_cancels.load(), g_magnet_pulls.load());
+    FTL_LOG("stats: no-fleet exit filter cache hits %lld, misses %lld (batched)", g_nofleet_cache_hits.load(),
+            g_nofleet_cache_misses.load());
     FTL_LOG("stats: waystation neighbour searches by distance %lld, networks checked by distance %lld, distance lines %lld, wayline draws without hyperlanes %lld",
             g_ws_neighbour_calls.load(), g_ws_connected_calls.load(), g_ws_lines.load(), g_wayline_draws.load());
     FTL_LOG("stats: script fields ftl_overhaul_* read %lld; inhibitor list rebuilds %lld; localisation values served %lld; path cache entries recomputed (stamp) %lld; exits closed by inhibitors (trapped fleets) %lld; route bypass pairs fixed %lld",

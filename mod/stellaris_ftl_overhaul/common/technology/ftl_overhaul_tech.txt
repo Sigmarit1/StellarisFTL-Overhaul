@@ -57,6 +57,32 @@ tech_warp_drive_2 = {
 	is_reverse_engineerable = no
 	prerequisites = { "tech_warp_drive_1" }
 	weight = @tier2weight1
+	# Stellaris FTL Overhaul: the weight modifiers of vanilla tech_hyper_drive_2 (user decision 2026-12-07)
+	weight_modifier = {
+		modifier = {
+			factor = 1.25
+			has_tradition = tr_discovery_adopt
+		}
+		modifier = {
+			factor = @ap_grasp_the_void_travel_tech
+			has_ascension_perk = ap_grasp_the_void
+		}
+		modifier = {
+			factor = @eager_explorer_effect
+			is_eager_explorer_empire = yes
+		}
+		modifier = {
+			factor = 10
+			mid_game_years_passed > 0
+			has_country_flag = chosen_empire
+		}
+	}
+	ai_weight = {
+		modifier = {
+			factor = 10
+			has_country_flag = chosen_empire
+		}
+	}
 }
 
 tech_warp_drive_3 = {
@@ -69,13 +95,30 @@ tech_warp_drive_3 = {
 			country_uses_bio_ships = yes
 		}
 	}
-	cost = @tier4cost1
+	# Stellaris FTL Overhaul: tier 3 as vanilla tech_hyper_drive_3 (was tier 4, @tier4cost1 / @tier4weight1; user decision
+	# 2026-12-07)
+	cost = @tier3cost3
 	area = physics
-	tier = 4
+	tier = 3
 	category = { particles }
 	is_reverse_engineerable = no
 	prerequisites = { "tech_warp_drive_2" }
-	weight = @tier4weight1
+	weight = @tier3weight3
+	# Stellaris FTL Overhaul: the weight modifiers of vanilla tech_hyper_drive_3 (user decision 2026-12-07)
+	weight_modifier = {
+		modifier = {
+			factor = 1.25
+			has_tradition = tr_discovery_adopt
+		}
+		modifier = {
+			factor = @ap_grasp_the_void_travel_tech
+			has_ascension_perk = ap_grasp_the_void
+		}
+		modifier = {
+			factor = @eager_explorer_effect
+			is_eager_explorer_empire = yes
+		}
+	}
 }
 
 tech_wormhole_generation_1 = {
@@ -132,6 +175,32 @@ tech_wormhole_generation_2 = {
 	is_reverse_engineerable = no
 	prerequisites = { "tech_wormhole_generation_1" }
 	weight = @tier2weight1
+	# Stellaris FTL Overhaul: the weight modifiers of vanilla tech_hyper_drive_2 (user decision 2026-12-07)
+	weight_modifier = {
+		modifier = {
+			factor = 1.25
+			has_tradition = tr_discovery_adopt
+		}
+		modifier = {
+			factor = @ap_grasp_the_void_travel_tech
+			has_ascension_perk = ap_grasp_the_void
+		}
+		modifier = {
+			factor = @eager_explorer_effect
+			is_eager_explorer_empire = yes
+		}
+		modifier = {
+			factor = 10
+			mid_game_years_passed > 0
+			has_country_flag = chosen_empire
+		}
+	}
+	ai_weight = {
+		modifier = {
+			factor = 10
+			has_country_flag = chosen_empire
+		}
+	}
 	# 1.9: +25% opening speed (read by the StellarisFTL DLL); the range comes with the station's
 	# wormhole generator of this tier (FTL_WORMHOLE_GENERATOR_2 / _3)
 	modifier = {
@@ -149,13 +218,30 @@ tech_wormhole_generation_3 = {
 			country_uses_bio_ships = yes
 		}
 	}
-	cost = @tier4cost1
+	# Stellaris FTL Overhaul: tier 3 as vanilla tech_hyper_drive_3 (was tier 4, @tier4cost1 / @tier4weight1; user decision
+	# 2026-12-07)
+	cost = @tier3cost3
 	area = physics
-	tier = 4
+	tier = 3
 	category = { particles }
 	is_reverse_engineerable = no
 	prerequisites = { "tech_wormhole_generation_2" }
-	weight = @tier4weight1
+	weight = @tier3weight3
+	# Stellaris FTL Overhaul: the weight modifiers of vanilla tech_hyper_drive_3 (user decision 2026-12-07)
+	weight_modifier = {
+		modifier = {
+			factor = 1.25
+			has_tradition = tr_discovery_adopt
+		}
+		modifier = {
+			factor = @ap_grasp_the_void_travel_tech
+			has_ascension_perk = ap_grasp_the_void
+		}
+		modifier = {
+			factor = @eager_explorer_effect
+			is_eager_explorer_empire = yes
+		}
+	}
 	# 1.9: +25% opening speed (read by the StellarisFTL DLL); the range comes with the station's
 	# wormhole generator of this tier (FTL_WORMHOLE_GENERATOR_2 / _3)
 	modifier = {

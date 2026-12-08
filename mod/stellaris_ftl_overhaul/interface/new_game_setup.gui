@@ -1,0 +1,823 @@
+# Stellaris FTL Overhaul: copy of the vanilla interface/new_game_setup.gui (Stellaris 4.6.1; GUI types can only be
+# replaced by the whole file). Changes, marked "Stellaris FTL Overhaul": the empire preview shows the FTL method of
+# the design (ftl_window, filled by the StellarisFTL DLL) where the origin was; the origin moved below the government /
+# species panels (both 340 -> 226 high; civics / ethics / traits lists shorter, they scroll).
+guiTypes = {
+
+	### RANDOM SPECIES PREVIEW ###
+
+	containerWindowType = {
+		name = "observer_preview"
+		orientation = center
+		origo = center
+		size = { width = 1040 height = 750 }
+		position = { x = 115 y = -20 }
+
+		background = {
+			name = "random"
+			spriteType = "GFX_tile_large_bg_plain"
+		}
+
+		iconType = {
+			name = "observe_image"
+			spriteType = "GFX_gamesetup_observe_image"
+			position = { x = 6 y = 65 }
+			alwaysTransparent = yes
+		}
+
+		instantTextBoxType = {
+				name = "text"
+				position = { x = 20 y = 308 }
+				font = "large_title_font"
+				maxWidth = 1000
+				text = "OBSERVER"
+				format = center
+				orientation = "UPPER_LEFT"
+				alwaysTransparent = yes
+				fixedsize = yes
+			}
+	}
+
+	### RANDOM SPECIES PREVIEW ###
+
+	containerWindowType = {
+		name = "random_species_preview"
+		orientation = center
+		origo = center
+		size = { width = 1040 height = 750 }
+		position = { x = 115 y = -20 }
+
+		background = {
+			name = "random"
+			spriteType = "GFX_tile_large_bg_plain"
+		}
+
+		iconType = {
+			name = "randomize_image"
+			spriteType = "GFX_gamesetup_randomize_image"
+			position = { x = 6 y = 65 }
+			alwaysTransparent = yes
+		}
+
+		instantTextBoxType = {
+				name = "text"
+				position = { x = 20 y = 330 }
+				font = "large_title_font"
+				maxWidth = 1000
+				text = "RANDOMIZE_EMPIRE"
+				format = center
+				orientation = "UPPER_LEFT"
+				alwaysTransparent = yes
+				fixedsize = yes
+			}
+	}
+
+	### CUSTOM SPECIES PREVIEW ###
+
+	containerWindowType = {
+		name = "custom_species_preview"
+		orientation = center
+		origo = center
+		size = { width = 1040 height = 710 }
+		position = { x = 115 y = 0 }
+
+		background = {
+			name = "custom"
+			spriteType = "GFX_tile_large_bg_plain"
+		}
+
+		iconType = {
+			name = "create_new_image"
+			spriteType = "GFX_gamesetup_create_new_image"
+			position = { x = 6 y = 45 }
+			alwaysTransparent = yes
+		}
+
+		instantTextBoxType = {
+				name = "text"
+				position = { x = 20 y = 308 }
+				font = "large_title_font"
+				maxWidth = 1000
+				text = "CREATE_NEW_EMPIRE"
+				format = center
+				orientation = "UPPER_LEFT"
+				alwaysTransparent = yes
+				fixedsize = yes
+			}
+	}
+
+	### QUICK START PREVIEW ###
+
+	containerWindowType = {
+		name = "quick_start_preview"
+		orientation = center
+		origo = center
+		size = { width = 640 height = 370 }
+		position = { x = 115 y = 0 }
+
+		background = {
+			name = "custom"
+			quadTextureSprite = "GFX_tile_outliner_bg"
+		}
+
+		containerWindowType = {
+			name = "quick_start_title_container"
+			size = { width = 520 height = 55 }
+			clipping = no
+
+			background = {
+				name = "bg"
+				spriteType = "GFX_invisible"
+				clicksound = tab_click
+			}
+
+			instantTextBoxType = {
+				name = "quick_start_title_text"
+				position = { x = 40 y = 40 }
+				font = "large_title_font"
+				text = "QUICK_START"
+				alwaysTransparent = yes
+				fixedsize = yes
+				format = center
+				orientation = center_up
+				maxWidth = 300
+				maxHeight = 60
+			}
+		}
+
+		containerWindowType = {
+			name = "portrait_window"
+			position = { x = 0 y = -5 }
+			size = { width = 285 height = 285 }
+			orientation = upper_left
+			clipping = no
+
+			iconType = {
+				name = "bg"
+				spriteType = "GFX_bg_portrait"
+				position = { x = -1 y = 0 }
+				scale = 1.00
+				alwaysTransparent = yes
+			}
+
+			iconType = {
+				name = "portrait"
+				spriteType = "GFX_portrait_character"
+				position = { x = -170 y = -7 }
+				scale = 1.00
+				alwaysTransparent = yes
+			}
+
+			iconType = {
+				name = "frame"
+				spriteType = "GFX_frame_portrait"
+				position = { x = -3 y = 0 }
+				scale = 1.00
+				alwaysTransparent = yes
+			}
+		}
+
+		instantTextBoxType = {
+				name = "desc"
+				position = { x = 280 y = 90 }
+				font = "cg_16b"
+				maxWidth = 340
+				text = "QUICK_START_DESC"
+				orientation = "UPPER_LEFT"
+				alwaysTransparent = yes
+				fixedsize = yes
+				format = center
+				text_color_code = "E"
+			}
+
+		instantTextBoxType = {
+			name = "info"
+			position = { x = 300 y = 200 }
+			font = "cg_16b"
+			maxWidth = 300
+			text = "QUICK_START_INFO"
+			text_color_code = "H"
+			format = center
+			orientation = "UPPER_LEFT"
+			alwaysTransparent = yes
+			fixedsize = yes
+		}
+
+		containerWindowType = {
+			name = "title_page_buttons"
+			position = { x = 268 y = 300 }
+
+			buttonType = {
+				name = "no_thanks_button"
+				font = "cg_16b"
+				buttonText = NO_THANKS
+				quadTextureSprite = "GFX_button_164_24"
+				position = { x = 0 y = 0 }
+				clicksound = interface
+				oversound = mouse_over
+			}
+
+			buttonType = {
+				name = "play_now_button"
+				font = "cg_16b"
+				buttonText = PLAY_NOW
+				quadTextureSprite = "GFX_button_164_24"
+				position = { x = 180 y = 0 }
+				clicksound = interface
+				oversound = mouse_over
+			}
+		}
+	}
+
+	### PRESET/USER SPECIES PREVIEW ###
+
+	positionType = {
+		name = "species_preview_no_offset"
+		position = { x = 0 y = -20 }
+	}
+
+	positionType = {
+		name = "species_preview_list_offset"
+		position = { x = 115 y = -20 }
+	}
+
+	containerWindowType = {
+		name = "species_preview"
+		orientation = center
+		origo = center
+		size = { width = 1040 height = 750 }
+		position = { x = 115 y = -20 }
+
+		background = {
+			name = "background"
+			spriteType = "GFX_tile_large_bg_plain"
+		}
+
+		#Empire name
+		containerWindowType = {
+			name = "empire_name"
+			size = { width = 100% height = 60 }
+			position = { x = 0 y = 4 }
+			clipping = no
+
+			background = {
+				name = "bg"
+				spriteType = "GFX_invisible"
+				clicksound = tab_click
+			}
+
+			iconType = {
+				name = "title_glow_big"
+				spriteType = "GFX_title_glow_big"
+				orientation = center
+				centerPosition = yes
+				position = { x = 0 y = 20 }
+				alwaysTransparent = yes
+			}
+
+			instantTextBoxType = {
+				name = "label"
+				font = "large_title_font"
+				text = "COOL_EMPIRE"
+				alwaysTransparent = yes
+				fixedsize = yes
+				format = center
+				orientation = center_up
+				maxWidth = 760
+				maxHeight = 60
+				position = { x = -380 y = 12 }
+			}
+		}
+
+		buttonType = {
+			name = "species_description_bg"
+			spriteType = "GFX_tiles_dark_area_cut_8"
+			size = { x = 410 y = 160 }
+			position = { x = 620 y = 530 }
+			clicksound = tab_click
+		}
+
+		# Stellaris FTL Overhaul: the FTL method of the design (filled by the StellarisFTL DLL) where the origin was
+		containerWindowType = {
+			name = "ftl_window"
+			size = { width = 426 height = 160 }
+			position = { x = 620 y = 530 }
+
+			buttonType = {
+				name = "ftl_bg"
+				spriteType = "GFX_tiles_dark_area_cut_8"
+				size = { x = 410 y = 160 }
+				position = { x = 0 y = 0 }
+				clicksound = tab_click
+			}
+			iconType = {
+				name = "ftl_picture_hyperspace"
+				spriteType = "GFX_ftl_travel_method_02"
+				position = { x = 8 y = 26 }
+				scale = 0.75
+				alwaysTransparent = yes
+			}
+			iconType = {
+				name = "ftl_picture_warp"
+				spriteType = "GFX_ftl_travel_method_01"
+				position = { x = 8 y = 26 }
+				scale = 0.75
+				alwaysTransparent = yes
+			}
+			iconType = {
+				name = "ftl_picture_wormhole"
+				spriteType = "GFX_ftl_travel_method_03"
+				position = { x = 8 y = 26 }
+				scale = 0.75
+				alwaysTransparent = yes
+			}
+			instantTextBoxType = {
+				name = "ftl_name"
+				font = "malgun_goth_24"
+				text = "FTL_METHOD_LABEL"
+				position = { x = 186 y = 11 }
+				maxWidth = 214
+				maxHeight = 20
+				fixedSize = yes
+				format = left
+			}
+			instantTextBoxType = {
+				name = "ftl_desc"
+				position = { x = 186 y = 44 }
+				font = "cg_16b"
+				maxWidth = 214
+				maxHeight = 108
+				format = left
+				text_color_code = "L"
+				scrollbarType = "standardtext_slider_small"
+			}
+		}
+
+
+		#portrait
+		containerWindowType = {
+			name = "portrait_window"
+			position = { x = 6 y = 60 }
+			size = { width = 771 height = 285 }
+			orientation = upper_left
+			clipping = yes
+
+			iconType = {
+				name = "portrait"
+				spriteType = "GFX_portrait_gamesetup_mask"
+				position = { x = 4 y = 4 }
+				scale = 0.8
+				alwaysTransparent = yes
+			}
+
+			buttonType = {
+				name = "ruler_hitbox"
+				spriteType = "GFX_invisible"
+				position = { x = 170 y = 10 }
+				size = { x = 220 y = 260 }
+				clicksound = tab_click
+			}
+
+			buttonType = {
+				name = "city_hitbox"
+				spriteType = "GFX_invisible"
+				position = { x = 390 y = 40 }
+				size = { x = 340 y = 200 }
+				clicksound = tab_click
+			}
+
+			iconType = {
+				name = "black_frame"
+				spriteType = "GFX_diplomacy_portrait_shadow_frame"
+				position = { x = 2 y = 0 }
+				scale = 0.8
+				alwaysTransparent = yes
+			}
+
+			iconType = {
+				name = "stripes"
+				spriteType = "GFX_diplomacy_stripes_2"
+				position = { x = 5 y = 5 }
+				orientation = upper_left
+				scale = 0.8
+				alwaysTransparent = yes
+			}
+
+			iconType = {
+				name = "frame"
+				spriteType = "GFX_diplomacy_portrait_frame"
+				scale = 0.8
+				alwaysTransparent = yes
+			}
+		}
+
+		#empire flag
+		buttonType = {
+			name = "empire_flag"
+			spriteType = "GFX_empire_flag_200"#GFX_empire_flag_200
+			position = { x= 10 	y = 110  }
+			scale = 0.85
+			#alwaysTransparent = yes
+			clicksound = tab_click
+		}
+
+		#Home world
+		containerWindowType = {
+			name = "home_world"
+			size = { width = 280 height = 280 }
+			position = { x = 800 y = 60 }
+			clipping = no
+
+			background = {
+				name = "bg"
+				spriteType = "GFX_invisible"
+				clicksound = tab_click
+			}
+
+			# Planet Name
+			containerWindowType = {
+				name = "homeworld_name"
+				size = { width = 260 height = 50 }
+				position = { x = -25 y = -75 }
+				orientation = LOWER_LEFT
+
+				instantTextBoxType = {
+					name = "field"
+					orientation = UPPER_LEFT
+					position = { x = 15 y = -200 }
+					font = "malgun_goth_24"
+					text = "spawnpoint"
+					format = center
+					text_color_code = "H"
+				#	alwaysTransparent = yes
+					maxWidth = 223
+					maxHeight = 40
+					fixedSize = yes
+				}
+			}
+
+			buttonType = {
+				name = "3d_icon"
+				position = { x = 5 y = 40 }
+				spriteType = "GFX_dummy_3d_home_world"
+				size = { x = 200 y = 200 }
+			}
+
+			containerWindowType = {
+				name = "class"
+				size = { width = 270 height = 275 }
+				position = { x = -25 y = 16 }
+
+				instantTextBoxType = {
+					name = "selected"
+					position = { x = 5 y = 230 }
+					font = "malgun_goth_24"
+					maxWidth = 250
+					maxHeight = 20
+					text = "Continental"
+					format = center
+					orientation = "UPPER_LEFT"
+				#	alwaysTransparent = yes
+				}
+			}
+
+			iconType = {
+				name = "arkship_warning"
+				position = { x = 0 y = 50 }
+				spriteType = "GFX_camera_transform"
+				pdx_tooltip = "nomadic_gameplay_tt"
+			}
+		}
+
+		#government and ethics
+		containerWindowType = {
+			name = "government_and_ethics"
+			position = { x = 10 y = 350 }
+			size = { width = 302 height = 226 }	# Stellaris FTL Overhaul: 340 -> 226 (origin below)
+
+			background = {
+				name = "background"
+				spriteType = "GFX_tiles_dark_area_cut_8"
+				clicksound = tab_click
+			}
+
+			containerWindowType = {
+			name = "Government_type_background"
+			position = { x = 0 y = 0 }
+			size = { width = 302 height = 56 }
+
+			background = {
+				name = "background"
+				spriteType = "GFX_tiles_dark_area_cut_8"
+			}
+		}
+			instantTextBoxType = {
+				name = "government_type_name"
+				position = { x = 62 y = 7 }
+				font = "malgun_goth_24"
+				maxWidth = 248
+				maxHeight = 20
+				fixedSize = yes
+				format = left
+				text = ""
+			}
+
+			iconType = {
+				name = "government_authority_icon"
+				spriteType = "GFX_government_authority"
+				position = { x = 12 y = 9 }
+				scale = 0.9
+			}
+			instantTextBoxType = {
+				name = "government_authority_name"
+				position = { x = 62 y = 32 }
+				font = "cg_16b"
+				maxWidth = 248
+				maxHeight = 20
+				fixedSize = yes
+				format = left
+				text = ""
+			}
+
+			smoothListboxType = {
+				name = "civics"
+				position = { x = 7 y = 60 }
+				size = { x = 245 y = 64 }
+				scrollbarType = "standardlistbox_slider"
+			}
+
+			smoothListboxType = {
+				name = "ethics"
+				position = { x = 7 y = 126 }
+				size = { x = 245 y = 98 }
+				scrollbarType = "standardlistbox_slider"
+			}
+
+		}
+
+
+		#species
+		containerWindowType = {
+			name = "species_window"
+			position = { x = 316 y = 350 }
+			size = { width = 300 height = 226 }	# Stellaris FTL Overhaul: 340 -> 226 (origin below)
+
+			background = {
+				name = "species_hitbox"
+				spriteType = "GFX_tiles_dark_area_cut_8"
+				clicksound = tab_click
+			}
+
+			containerWindowType = {
+			name = "Government_type_background"
+			position = { x = 0 y = 0 }
+			size = { width = 300 height = 56 }
+
+			background = {
+				name = "background"
+				spriteType = "GFX_tiles_dark_area_cut_8"
+			}
+		}
+
+			instantTextBoxType = {
+				name = "species_name"
+				format = left
+				maxWidth = 280
+				maxHeight = 25
+				position = { x = 16 y = 6 }
+				font = "malgun_goth_24"
+				text = "SPECIES NAME"
+				alwaysTransparent = yes
+				fixedSize = yes
+			}
+			buttonType = {
+				name = "species_name_hitbox"
+				spriteType = "GFX_invisible"
+				size = { x = 280 y = 25 }
+				position = { x = 16 y = 6 }
+			}
+			instantTextBoxType = {
+				name = "species_class"
+				format = left
+				position = { x = 16 y = 32 }
+				maxWidth = 200
+				font = "cg_16b"
+				text = "SPECIES CLASS"
+				text_color_code = "E"
+				alwaysTransparent = yes
+			}
+			smoothListboxType = {
+				name = "traits"
+				position = { x = 100 y = 65 }
+				size = { x = 260 y = 148 }	# Stellaris FTL Overhaul: 266 -> 148 (4 traits, the rest scroll)
+				scrollbarType = "standardlistbox_slider"
+				borderSize = { x = 0 y = 0 }
+				orientation = "UPPER_LEFT"
+				spacing = 4
+				alwaysTransparent = yes
+			}
+
+			containerWindowType = {
+				name = "leader_frame_box"
+				size = { width = 96 height = 135 }
+				position = { x = 5 y = 70 }
+
+					background = {
+						name = "leader_frame"
+						spriteType = "GFX_planet_bg_tile"
+					}
+			}
+
+
+
+			containerWindowType = {
+				name = "portrait"
+				clipping = yes
+				size = { width = 94 height = 160 }
+				position = { x = 7 y = 60 }
+
+				iconType = {
+					name = "portrait"
+					spriteType = "GFX_portrait_character_close_up"
+					scale = 0.335
+					position = { x = -46 y = 14 }
+					alwaysTransparent = yes
+				}
+			}
+
+			buttonType = {
+				name = "species_frame"
+				spriteType = "GFX_clean_frame_area"
+				size = { x = 104 y = 145 }
+				position = { x = 3 y = 64 }
+				clicksound = tab_click
+			}
+
+			iconType = {
+				name = "portrait_substitution_indicator"
+				spriteType = "GFX_icon_update"
+				position = { x = 110 y = 5 }
+				tooltip_mode_enabled = yes
+			}
+
+		}
+
+		# Stellaris FTL Overhaul: origin moved below the government / species panels (full width of both)
+		containerWindowType = {
+			name = "origin_window"
+			size = { width = 606 height = 110 }
+			position = { x = 10 y = 580 }
+
+			buttonType = {
+				name = "origin_bg"
+				spriteType = "GFX_tiles_dark_area_cut_8"
+				size = { x = 606 y = 110 }
+				position = { x = 0 y = 0 }
+				clicksound = tab_click
+			}
+
+			iconType = {
+				name = "origin_icon"
+				position = { x = 8 y = 6 }
+				scale = 1.0
+				spriteType = "GFX_government_civic"
+			}
+
+			instantTextBoxType={
+				name = "origin_name"
+				font = "malgun_goth_24"
+				text = "ORIGIN"
+				position = { x = 44 y = 8 }
+				maxWidth = 550
+				maxHeight = 20
+				fixedSize = yes
+				format = left
+			}
+
+			instantTextBoxType = {
+				name = "origin_desc"
+				position = { x = 10 y = 38 }
+				font = "cg_16b"
+				maxWidth = 576
+				maxHeight = 66
+				format = left
+				text_color_code = "E"
+				scrollbarType = "standardtext_slider_small"
+			}
+		}
+
+		#ship preview
+		containerWindowType = {
+			name = "ship_preview"
+			position = { x = 620 y = 350 }
+			size = { width = 410 height = 175 }
+
+			background = {
+				name = "ship_hitbox"
+				spriteType = "GFX_tiles_dark_area_cut_8"
+				clicksound = tab_click
+				tooltip_mode_enabled = yes
+			}
+			buttonType = {
+				name = "render_target"
+				quadTextureSprite = "GFX_dummy_3d_graphical_culture_preview"
+				position = { x = 7 y = 8 }
+				size = { x = 396 y = 160 }
+			}
+			iconType = {
+				name = "bioship_warning"
+				position = { x = 10 y = 10 }
+				spriteType = "GFX_camera_transform"
+				pdx_tooltip = "bioships_tooltip"
+			}
+		}
+	}
+
+	containerWindowType = {
+		name = "species_preview_trait"
+		size = { width = 200 height = 33 }
+
+		background = {
+			name = "bg"
+			spriteType = "GFX_invisible" # HITBOX DONT REMOVE ME!
+			clicksound = tab_click
+		}
+
+		iconType = {
+			name = "icon"
+			quadTextureSprite = "GFX_traits"
+			position = { x = 10 y = 2 }
+			alwaysTransparent = yes
+		}
+
+		instantTextBoxType = {
+			name = "name"
+			font = "cg_16b"
+			position = { x = 48 y = 7 }
+			maxWidth = 200
+			maxHeight = 30
+			fixedsize = yes
+			text =	 "Resilient"
+			format = left
+			#alwaysTransparent = yes
+		}
+	}
+
+	containerWindowType = {
+		name = "species_preview_ethic"
+		size = { width = 240 height = 32 }
+
+		background = {
+			name = "bg"
+			spriteType = "GFX_invisible" # HITBOX DONT REMOVE ME!
+			clicksound = tab_click
+		}
+
+		iconType = {
+			name = "icon"
+			quadTextureSprite = "GFX_ethics"
+			position = { x = 10 y = 2 }
+			alwaysTransparent = yes
+		}
+
+		instantTextBoxType = {
+			name = "name"
+			font = "cg_16b"
+			position = { x = 48 y = 7 }
+			maxWidth = 240
+			text =	 ""
+			format = left
+			alwaysTransparent = yes
+		}
+	}
+
+	containerWindowType = {
+		name = "species_preview_civic"
+		size = { width = 240 height = 32 }
+
+		background = {
+			name = "bg"
+			spriteType = "GFX_invisible" # HITBOX DONT REMOVE ME!
+			clicksound = tab_click
+		}
+
+		iconType = {
+			name = "icon"
+			quadTextureSprite = "GFX_government_authority"
+			position = { x = 10 y = 2 }
+			alwaysTransparent = yes
+		}
+
+		instantTextBoxType = {
+			name = "name"
+			font = "cg_16b"
+			position = { x = 48 y = 7 }
+			maxWidth = 190
+			maxHeight = 30
+			fixedsize = yes
+			text =	 ""
+			format = left
+			#alwaysTransparent = yes
+		}
+	}
+}

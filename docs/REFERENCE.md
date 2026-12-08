@@ -239,7 +239,7 @@ pulled by an FTL magnet).
 **Components:**
 - `WARP_DRIVE_1/2/3`, `BIO_WARP_DRIVE_1/2/3`, `FAUNA_WARP_DRIVE_1/2/3` — warp drives (50/70/90 units,
   speed x1/1.5/2, windup and winddown x1/0.75/0.5);
-- `WORMHOLE_DRIVE`, `BIO_WORMHOLE_DRIVE` — "Wormhole Stabiliser";
+- `WORMHOLE_DRIVE`, `BIO_WORMHOLE_DRIVE`, `FAUNA_WORMHOLE_DRIVE` (space fauna hulls) — "Wormhole Stabiliser";
 - `FTL_WORMHOLE_GENERATOR_0..3` — station generators (65/65/97/130 units), set
   `ftl_wormhole_generator`;
 - `FTL_INHIBITOR_STATION` — inhibitor of the starbase building; `FTL_INHIBITOR_FALLEN` — inhibitor of
@@ -283,15 +283,22 @@ Give every used key a fallback in your yml (`FTLO_VAL_...: "?"`) — shown when 
 
 | file | change |
 |---|---|
-| `common/component_templates/00_utilities_drives.txt` | warp drives and the Wormhole Stabiliser added; `BIO_DRIVE` not available to warp / wormhole countries; `SUBSPACE_DRIVE` (eager explorers' start drive) is a very slow warp drive for every FTL type (range 80, speed ×0.2, windup ×2, winddown ×0.5); warp / wormhole empires get copies `FTL_SUBSPACE_WARP_DRIVE` / `FTL_SUBSPACE_WORMHOLE_DRIVE` that upgrade to `WARP_DRIVE_1` / `WORMHOLE_DRIVE` (hyper: `HYPER_DRIVE_1`, vanilla), explorer vessels keep `SUBSPACE_DRIVE`; the AI keeps its own FTL type |
-| `common/ship_sizes/00_ship_sizes.txt`, `29_nomads_dlc_ships.txt` | hulls that need an FTL technology also accept the warp / wormhole start technologies |
 | `interface/customize_species.gui` | the "FTL Method" tab of the empire designer |
+| `interface/new_game_setup.gui` | empire preview (selection): the FTL method where the origin was (filled by the DLL), the origin below the government / species panels |
 | `interface/main_bottom.gui` * | map filter button "wormhole station ranges" |
 | `gfx/FX/sensor_range.shader` * | third range circle colour (red: inhibitor radii) |
 
 \* — copies of the vanilla files with the mod's changes (GUI and shader files can only be replaced as a whole).
 
 **Objects overridden by key:**
+- FTL drives (`component_templates/00_aaa_ftl_overhaul_vanilla_drives.txt`, the first definition wins): `SUBSPACE_DRIVE`
+  (eager explorers' start drive) is a very slow warp drive for every FTL type (range 80, speed ×0.2, windup ×2, winddown
+  ×0.5); `HYPER_DRIVE_1..3`, `BIO_DRIVE_1..3` not available to warp / wormhole countries; the mod's own drives (warp
+  drives, the Wormhole Stabiliser, the Subspace Drive copies `FTL_SUBSPACE_WARP_DRIVE` / `FTL_SUBSPACE_WORMHOLE_DRIVE`
+  that upgrade to `WARP_DRIVE_1` / `WORMHOLE_DRIVE`) are in `component_templates/ftl_overhaul_drives.txt`;
+- ship sizes `constructor`, `colonizer`, `sponsored_colonizer`, `lithoid_colonizer`, `guided_sapience_colonizer`, `science`,
+  `nomads_constructor` (`ship_sizes/zz_ftl_overhaul_ship_sizes.txt`): hulls that need an FTL technology also accept the
+  warp / wormhole start technologies;
 - AI starbase templates (`starbase_types/zz_ftl_overhaul_starbase_types.txt`, 8 types): inhibitor and magnet in
   fortresses (weights 2.0 / 1.5), inhibitor on armed starbases (0.5); the fortress type also on a threat by distance;
 - 15 fallen empire citadel designs (`global_ship_designs/000_000_ftl_overhaul_fallen_empire_designs.txt`, the first one loaded wins): the working
@@ -338,7 +345,8 @@ For **warp and wormhole** countries and fleets (hyperspace stays vanilla):
   planets, interior systems, border of a military target); fleet target search and the conquest path follow the
   fleet's FTL (drive range, own stations);
 - nomad waystations link by distance; their lines are drawn without the hyperlane view too;
-- hyperlanes are hidden on the map while the player has no `tech_hyper_drive_1`.
+- hyperlanes are hidden on the map, and the hyperlane arrows at the edge of the system view too, while the player has no
+  `tech_hyper_drive_1`.
 
 For **everybody**:
 - FTL inhibitors catch jumps through bypasses with `ftl_overhaul_inhibitable = line` / `reach` (warp anchors,
@@ -349,6 +357,9 @@ For **everybody**:
 - an FTL magnet pulls fleets arriving through bypasses with `ftl_overhaul_magnetic = yes` (and, as in
   vanilla, by hyperlane);
 - no fleets with mixed FTL types;
+- a jump through a warp anchor leaves the system and comes out of the target system on the outer edge, on the side of
+  the other system (wormhole stations: at the station); a jump caught by an inhibitor starts where the fleet is and comes out on
+  the side it started from; an FTL magnet pulls the arrival next to itself;
 - wormhole effects stay where they opened (they do not follow the ship): at an end without a station a
   swirl, the wormhole body and the natural wormhole's stretched ring (2 s), at a station the 1.9 rings, the
   body and the stretched ring;
