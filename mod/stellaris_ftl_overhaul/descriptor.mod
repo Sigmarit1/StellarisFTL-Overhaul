@@ -1,5 +1,5 @@
 name="Stellaris FTL Overhaul"
-version="0.3"
+version="0.3.1"
 tags={
 	"Gameplay"
 }
