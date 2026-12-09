@@ -420,9 +420,7 @@ utility_component_template = {
 			NOT = { has_country_flag = ftl_type_warp }
 		}
 	}
-	potential = {
-		from = { has_country_flag = ftl_type_warp }
-	}
+	# Stellaris FTL Overhaul: any empire with the technology (own type or reverse engineering)
 	prerequisites = { "tech_warp_drive_1" }
 	component_set = "ftl_components_bio"
 	upgrades_to = "FAUNA_WARP_DRIVE_2"
@@ -460,9 +458,7 @@ utility_component_template = {
 			NOT = { has_country_flag = ftl_type_warp }
 		}
 	}
-	potential = {
-		from = { has_country_flag = ftl_type_warp }
-	}
+	# Stellaris FTL Overhaul: any empire with the technology (own type or reverse engineering)
 	prerequisites = { "tech_warp_drive_2" "tech_hyper_drive_bio_integration" }
 	component_set = "ftl_components_bio"
 	upgrades_to = "FAUNA_WARP_DRIVE_3"
@@ -500,9 +496,7 @@ utility_component_template = {
 			NOT = { has_country_flag = ftl_type_warp }
 		}
 	}
-	potential = {
-		from = { has_country_flag = ftl_type_warp }
-	}
+	# Stellaris FTL Overhaul: any empire with the technology (own type or reverse engineering)
 	prerequisites = { "tech_warp_drive_3" "tech_hyper_drive_bio_integration" }
 	component_set = "ftl_components_bio"
 }
@@ -534,9 +528,7 @@ utility_component_template = {
 			NOT = { has_country_flag = ftl_type_wormhole }
 		}
 	}
-	potential = {
-		from = { has_country_flag = ftl_type_wormhole }
-	}
+	# Stellaris FTL Overhaul: any empire with the technology (own type or reverse engineering)
 	prerequisites = { "tech_wormhole_generation_1" }
 	component_set = "ftl_components_bio"
 }
@@ -566,8 +558,8 @@ utility_component_template = {
 			NOT = { has_country_flag = ftl_type_wormhole }
 		}
 	}
+	# Stellaris FTL Overhaul: any empire with the technology (own type or reverse engineering)
 	potential = {
-		from = { has_country_flag = ftl_type_wormhole }
 		OR = {
 			from = { country_uses_bio_ships = no }
 			is_arkship_ship = yes
@@ -609,7 +601,6 @@ utility_component_template = {
 		is_eager_explorer_ship = no
 		is_arkship_ship = no
 		from = {
-			has_country_flag = ftl_type_wormhole
 			country_uses_bio_ships = yes
 		}
 	}

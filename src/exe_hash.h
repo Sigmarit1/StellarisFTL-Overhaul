@@ -7,16 +7,15 @@ namespace ftl {
 // SHA-256 of the given file as 64 lowercase hex chars; empty string on error.
 std::string Sha256File(const std::wstring& path);
 
-// SHA-256 of the analysed Stellaris builds. 4.6.1 was compared with 4.6.0 instruction by
-// instruction (the author's research notes): identical except addresses and the TLS offset of
-// the bypass exit array, which the DLL reads from the code.
+// SHA-256 of the supported Stellaris build. 4.6.2 was compared with 4.6.1 instruction by instruction
+// (the author's research notes): country fields from ~+0x2898 moved by +0x40 and script token ids changed, so the
+// DLL's offsets are those of 4.6.2 and the older builds are no longer accepted (4.6.0 / 4.6.1: DLL v0.3.1).
 struct KnownBuild {
     const char* version;
     const char* sha256;
 };
 inline constexpr KnownBuild kKnownBuilds[] = {
-    {"4.6.0", "6b23d65a93d2a96b1544fed649d1f383a23e84dbe31082ee25897ab4cef0971c"},
-    {"4.6.1", "9b78ebc26d2a11e08a9d19bd158cae23e3b01797eb96505c775311f375948c8f"},
+    {"4.6.2", "acacab222b23eac42b350ce6f0eb951b036cde3c6f282625dee33b2b3e710f38"},
 };
 
 // Version of a known build, or nullptr.

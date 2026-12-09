@@ -1,6 +1,6 @@
 # Stellaris FTL Overhaul — modding reference
 
-Game version: **Stellaris 4.6.1**. The mod is a DLL (`version.dll` in the game folder) and the
+Game version: **Stellaris 4.6.2**. The mod is a DLL (`version.dll` in the game folder) and the
 script mod `stellaris_ftl_overhaul`. Everything marked "DLL" below needs the DLL: the game does not
 know these keys and either ignores them or reports an error in `error.log`.
 
@@ -45,11 +45,12 @@ Written directly into a `utility_component_template`. A bad value: "Malformed to
 
 | field | values | meaning |
 |---|---|---|
-| `ftl_overhaul_type` | `warp` / `wormhole` / `wormhole_generator` | `warp` — a warp drive; `wormhole` — the drive of wormhole ships ("Wormhole Stabiliser"); `wormhole_generator` — the generator of a wormhole station |
-| `ftl_overhaul_range` | number > 0 | warp drive: jump range in map units (default 50); generator: station range (no generator: `WORMHOLE_BASE_RANGE`) |
-| `ftl_overhaul_speed` | number > 0 | warp: flight speed multiplier (base: `WARP_SPEED_PERCENT` % of the hyperdrive speed) |
-| `ftl_overhaul_windup` | number | warp: windup multiplier (base: `WARP_WINDUP_PER_UNIT` micro updates per map unit) |
-| `ftl_overhaul_winddown` | number | warp: winddown multiplier (base: `WARP_WINDDOWN_PER_UNIT`) |
+| `ftl_overhaul_type` | `warp` / `jump` / `wormhole` / `wormhole_generator` | `warp` — a warp drive; `wormhole` — the drive of wormhole ships ("Wormhole Stabiliser"); `wormhole_generator` — the generator of a wormhole station; `jump` — a jump drive: normal moves jump between systems within `ftl_overhaul_range` like warp, windup / winddown fixed (`JUMP_DRIVE_MOVE_WINDUP` / `_WINDDOWN`), instant transit; with `jumpdrive = yes` also the vanilla Jump order (vanilla range / cooldown and malus; not caught by inhibitors / magnets). Jump ships do not mix with warp ships |
+| `ftl_overhaul_range` | number > 0 | warp drive: jump range in map units (default 50); jump drive: range of its normal moves; generator: station range (no generator: `WORMHOLE_BASE_RANGE`) |
+| `ftl_overhaul_speed` | number > 0 | warp: flight speed multiplier (base: `WARP_SPEED_PERCENT` % of the hyperdrive speed); jump drive: without it the transit is instant, with it the ship flies at this × the warp speed |
+| `ftl_overhaul_windup` | number | warp: windup multiplier (base: `WARP_WINDUP_PER_UNIT` micro updates per map unit); jump drive: × `JUMP_DRIVE_MOVE_WINDUP` per jump |
+| `ftl_overhaul_winddown` | number | warp: winddown multiplier (base: `WARP_WINDDOWN_PER_UNIT`); jump drive: × `JUMP_DRIVE_MOVE_WINDDOWN` per jump |
+| `ftl_overhaul_jump_from` / `ftl_overhaul_jump_to` | trigger block | drive of any FTL type: from which / into which system its normal moves may jump (bypass jumps of the mod's classes: warp anchors, own-range warp types, wormhole stations; not hyperlanes or vanilla bypasses yet, not the vanilla Jump order). THIS = the system, FROM = the fleet's owner, FROMFROM = the fleet. Result cached per day |
 | `ftl_overhaul_inhibitor_radius` | number > 0 | FTL inhibitor component: catch radius of warp and wormhole jumps (default `INHIBITOR_RADIUS`) |
 
 Example (warp drive II of the mod):
@@ -115,7 +116,7 @@ ftl_warp_cannon = {
 |---|---|---|---|
 | `ftl_overhaul_inhibitable` | `no` / `line` / `reach` | `no` | whether jumps through this bypass are caught by FTL inhibitors. `line`: caught if the straight line between the two systems passes within the catch radius of a hostile inhibitor; the fleet ends up at the edge of the inhibitor's system (orders cancelled, message) — unless that system is its target. `reach` (also `yes`): the same, but only inhibitors within the jump's reach count — warp: the fleet's jump range from the departure system (own-range types: their range); wormholes: the station's range from the station; a type without a reach works as `line`. A jump back to the system the fleet came from is never caught. A fleet standing in the system of a hostile inhibitor may leave through such bypasses only back to the system it came from (as vanilla hyperlanes) |
 | `ftl_overhaul_magnetic` | `yes` / `no` | `no` | a fleet arriving through this bypass in a system with a hostile FTL magnet comes out next to the magnet and loses its orders |
-| `ftl_overhaul_users` | `hyper` / `warp` / `wormhole`, several in quotes: `"warp wormhole"` | none (every fleet) | which fleets may use the bypass, by the FTL type of their drives. The type's own rules still apply: warp anchors need the fleet's warp range (hyperdrive fleets have none) or, for wormhole fleets, an own station in range; a wormhole station is used only by its owner's wormhole fleets. Mod files: anchors `"warp wormhole"` (a wormhole jump ends at the target system's anchor), stations `wormhole`, vanilla `relay_bypass` (overridden in `zz_ftl_overhaul_relay_bypass.txt`) `hyper` |
+| `ftl_overhaul_users` | `hyper` / `warp` / `wormhole` / `jump`, several in quotes: `"warp wormhole jump"` | none (every fleet) | which fleets may use the bypass, by the FTL type of their drives (`jump` — jump drive fleets; `warp` does not include them). The type's own rules still apply: warp anchors need the fleet's warp range (hyperdrive fleets have none) or, for wormhole fleets, an own station in range; a wormhole station is used only by its owner's wormhole fleets. Mod files: anchors `"warp wormhole jump"` (a wormhole jump ends at the target system's anchor), stations `wormhole`, vanilla `relay_bypass` (overridden in `zz_ftl_overhaul_relay_bypass.txt`) `hyper` |
 
 The bypass decides, not the fleet's FTL type. Both mod bypass types (`ftl_warp_anchor`,
 `ftl_wormhole_station`) have both keys; vanilla gateways, natural wormholes, L-gates etc. have none
@@ -160,7 +161,7 @@ defines file. All distances in map units (as the trigger `distance`).
 
 | key | default | meaning |
 |---|---|---|
-| `WARP_MAX_JUMP_RANGE` | 100 | longest warp jump at all; link radius of warp anchors |
+| `WARP_MAX_JUMP_RANGE` | 150 | longest warp jump / jump drive move at all; link radius of warp anchors |
 | `NEIGHBOR_DISTANCE` | 30 | **one jump of a warp / wormhole country**: its paths (outpost and claim cost, sectors, AI expansion / threats / claims, `border_range`, trigger `distance`, `closest_system`) walk hidden anchors no farther apart than this, without hyperlanes (no anchor chain: straight line, ⌈d / this⌉); read at game start. Neighbours (vanilla rule: own system, hyperlane or a known bypass link into the other country): a link of the FTL Overhaul bypasses (warp anchors, wormhole stations) counts only between systems this close; the hidden warp anchors are known only to warp / wormhole countries, countries to which a component with `ftl_overhaul_type` warp / wormhole / wormhole_generator and a technology requirement is available (the game's own availability rule, checked daily; works for other mods' components by itself), countries with the flag `ftl_knows_warp_anchors`, and (until the components are checked) countries with `tech_warp_drive_1..3`, `tech_wormhole_generation_1..3` or `tech_subspace_drive`; the anchor type has no `prerequisites` |
 | `WORMHOLE_MAX_RANGE` | 130 | largest wormhole station range |
 | `WORMHOLE_BASE_RANGE` | 65 | range of a station without a generator |
@@ -171,6 +172,7 @@ defines file. All distances in map units (as the trigger `distance`).
 | `WARP_SPEED_PERCENT` | 35 | warp flight speed, % of the hyperdrive speed |
 | `WARP_WINDUP_PER_UNIT` | 1 | windup, micro updates per map unit of the jump |
 | `WARP_WINDDOWN_PER_UNIT` | 8 | winddown, micro updates per map unit of the jump |
+| `JUMP_DRIVE_MOVE_WINDUP` / `_WINDDOWN` | 150 / 50 | jump drive normal moves: windup / winddown, micro updates (10 per day) |
 | `INHIBITOR_RADIUS` | 35 | catch radius of inhibitors without `ftl_overhaul_inhibitor_radius` |
 
 FTL magnet pull distance: the vanilla `NGameplay.FTL_MAGNET_DISTANCE`. A micro update is 1/10 day.
@@ -200,7 +202,9 @@ Hyperdrive and jump drive technologies do not affect warp.
 **New game settings** (the DLL adds them to the galaxy setup screen):
 - `check_galaxy_setup_value = { setting = ftl_mode value = N }` — 0 all methods, 1 hyperspace
   (default), 2 warp, 3 wormholes, 4 warp and hyperspace;
-- `check_galaxy_setup_value = { setting = ftl_reverse_eng value = 1 }` — "FTL reverse engineering"
+- `check_galaxy_setup_value = { setting = ftl_reverse_eng value = 1 }` — "FTL reverse engineering": analysing debris can give
+  the FTL technologies of the other branches (lowest missing tier first); FTL components need only their technology, so an
+  empire can then build ships of another FTL type (wormhole ones also need own wormhole stations)
   (only with the modes 0 and 4).
 
 The event `ftl_mode.1` (`on_game_start`) copies the mode into global flags: `ftl_mode_all`,
@@ -239,6 +243,7 @@ pulled by an FTL magnet).
 **Components:**
 - `WARP_DRIVE_1/2/3`, `BIO_WARP_DRIVE_1/2/3`, `FAUNA_WARP_DRIVE_1/2/3` — warp drives (50/70/90 units,
   speed x1/1.5/2, windup and winddown x1/0.75/0.5);
+- `JUMP_DRIVE_1`, `PSI_JUMP_DRIVE_1`, `BIO_JUMP_DRIVE_1`, `BIO_PSI_JUMP_DRIVE_1`, `BIO_DRIVE_4`, `BIO_DRIVE_5` (vanilla, overridden) — jump drives (`jump`, moves 100 / 150 units; the Jump order as vanilla). Hyperdrive 3 / bio drive 3 no longer upgrade into them (another FTL type);
 - `WORMHOLE_DRIVE`, `BIO_WORMHOLE_DRIVE`, `FAUNA_WORMHOLE_DRIVE` (space fauna hulls) — "Wormhole Stabiliser";
 - `FTL_WORMHOLE_GENERATOR_0..3` — station generators (65/65/97/130 units), set
   `ftl_wormhole_generator`;

@@ -143,8 +143,8 @@ Target g_targets[] = {
      0x56e5b0},
     {"GalaxySetup::ReadKey",
      "48 89 5C 24 08 55 56 57 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 60 48 8B FA 48 8B D9 41 81 F8", 0x56f010},
-    {"GalaxySetupValueType", "81 F9 93 3E 00 00 7F 6C 74 64 81 F9 D2 3A 00 00", 0x571350},
-    {"GalaxySetupGetInt", "81 FA 2D 3B 00 00 7F 53 74 4D 81 EA 8E 2A 00 00", 0x571450},
+    {"GalaxySetupValueType", "81 F9 ?? ?? 00 00 7F 6C 74 64 81 F9 ?? ?? 00 00", 0x571350},  // token ids (4.6.2: 0x3e94 / 0x3ad3)
+    {"GalaxySetupGetInt", "81 FA ?? ?? 00 00 7F 53 74 4D 81 EA ?? ?? 00 00", 0x571450},  // token ids (4.6.2: 0x3b2e / 0x2a8f)
     {"TokenFromString", "48 89 5C 24 18 88 54 24 10 55 56 57 41 56 41 57", 0x1d6a990},
     // Game setup screen: one category of settings and its entries.
     {"SetupView::BuildCategory", "48 85 C9 0F 84 46 0F 00 00 48 89 5C 24 10 44 88", 0x114bb70},
@@ -181,7 +181,7 @@ Target g_targets[] = {
 // inhibitor catch: order cancel + message (4.6.1 rvas); optional, resolved on their own
 Target g_inh_targets[] = {
     {"Fleet::ClearOrders", "48 89 5C 24 20 56 48 83 EC 20 48 8B F1", 0xd814a0},
-    {"Fleet::ClearOrderQueue", "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8B B9 D8 02 00 00", 0xd817e0},
+    {"Fleet::ClearOrderQueue", "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8B B9 D8 02 00 00 48 8B D9 48 63 89 E4 02 00 00", 0xd817e0},
     {"Movement::Stop", "4C 8B DC 49 89 5B 08 57 48 81 EC 90 00 00 00", 0xf55450},
     {"CreateMessage", "48 89 5C 24 08 48 89 6C 24 18 56 57 41 56 48 83 EC 30 49 8B E9", 0x3c2e90},
     {"Message::AddVar",
@@ -402,7 +402,13 @@ struct Rules {
     // inhibitable bypasses only to trap_to (the system it came from). 0xffffffff = not trapped.
     std::uint32_t trap_system = 0xffffffffu;
     std::uint32_t trap_to = 0xffffffffu;
+    bool jump = false;  // jump drive fleet: fixed windup + winddown per jump, instant transit
+    // ftl_overhaul_jump_from / _to of the fleet's drive (trigger containers, 0 = none) and the scopes' ids
+    std::uintptr_t trig_from = 0, trig_to = 0;
+    std::uint32_t country_id = 0xffffffffu, fleet_id = 0xffffffffu;
 };
+// Fills the jump trigger fields of a fleet's rules (defined with the jump trigger code below).
+void SetRuleTriggers(Rules* rules, std::uintptr_t fleet);
 // Fills the trap fields of a fleet's rules (defined with the inhibitor code further below).
 void FleetTrap(std::uintptr_t fleet, std::uint32_t* trap_system, std::uint32_t* trap_to);
 struct LastParams {
@@ -530,6 +536,8 @@ std::uintptr_t* __fastcall HookPathParamsInit(std::uintptr_t* out, std::uintptr_
     t_last = {reinterpret_cast<std::uintptr_t>(out), fleet,
               {info.type, range, info.type == Ftl::kWarp ? info.warp_speed : 0, info.windup_k + info.winddown_k,
                owner}};
+    t_last.rules.jump = info.jump;
+    SetRuleTriggers(&t_last.rules, fleet);
     if (info.type != Ftl::kHyper) FleetTrap(fleet, &t_last.rules.trap_system, &t_last.rules.trap_to);
     return result;
 }
@@ -744,6 +752,8 @@ bool AdoptSearchFleet(std::uintptr_t params, std::uintptr_t forced = 0) {
     if (info.type != Ftl::kHyper) SafeForbidHyperlanes(params);
     t_last = {params, f,
               {info.type, range, info.type == Ftl::kWarp ? info.warp_speed : 0, info.windup_k + info.winddown_k, owner}};
+    t_last.rules.jump = info.jump;
+    SetRuleTriggers(&t_last.rules, f);
     if (info.type != Ftl::kHyper) FleetTrap(f, &t_last.rules.trap_system, &t_last.rules.trap_to);
     return true;
 }
@@ -872,7 +882,7 @@ bool KeepExit(std::uintptr_t bypass, const Rules& rules, const game::Pos* from, 
     *own_range = false;
     if (bypass == 0) return true;  // unreadable: vanilla behaviour
     const std::uintptr_t btype = game::BypassType(bypass);
-    if (!types::BypassUsableBy(btype, rules.ftl)) return false;  // ftl_overhaul_users
+    if (!types::BypassUsableBy(btype, rules.ftl, rules.jump)) return false;  // ftl_overhaul_users
     const types::BypassClass cls = types::ClassifyBypassType(btype);
     if (cls == types::BypassClass::kWormholeGateLink) {
         // gate pair: an unlinked gate is linked to itself (script set_linked_to = this): an exit
@@ -951,7 +961,14 @@ bool KeepExit(std::uintptr_t bypass, const Rules& rules, const game::Pos* from, 
 
 // Whole jump in the path cost (fixed point micro updates): flight + distance-based
 // windup + winddown (the warp bypass types have windup/winddown 0 in the script).
+// Jump drive: windup + winddown per jump (rules.jump_k = whole ticks, fixed point, from the drive's fields) + the flight
+// (only with ftl_overhaul_speed; an instant drive has kInstantSpeed, so the term is ~0).
+std::int64_t JumpDriveMoveTime(std::int64_t dist, const Rules& rules) {
+    return rules.jump_k + (rules.warp_speed > 0 ? dist * 100000 / rules.warp_speed : 0);
+}
+
 std::int64_t JumpTime(std::int64_t dist, const Rules& rules) {
+    if (rules.jump) return JumpDriveMoveTime(dist, rules);
     return dist * 100000 / rules.warp_speed + dist * rules.jump_k / 100000;
 }
 
@@ -959,6 +976,7 @@ std::int64_t JumpTime(std::int64_t dist, const Rules& rules) {
 // warp speed x ftl_overhaul_speed) + windup / winddown by distance (unless ftl_overhaul_windup =
 // script: then they come from the type's windup_time / winddown_time, already in the vanilla cost).
 std::int64_t EdgeTime(std::int64_t dist, std::uintptr_t type, const Rules& rules) {
+    if (rules.jump) return JumpDriveMoveTime(dist, rules);
     std::int64_t t = 0;
     if (types::BypassFlight(type)) {
         const std::int64_t mult = types::BypassSpeedMult(type);
@@ -1014,6 +1032,202 @@ int SafeCompactExits(std::uintptr_t tls, const ExitArray& a, const Rules& rules,
 
 // A trapped fleet (Rules::trap_*) in its trap system: inhibitable bypass exits only to trap_to; the
 // exit times (index-aligned with the exits) are compacted with them. Returns the removed count.
+
+// ---- Jump conditions of FTL components: ftl_overhaul_jump_from / ftl_overhaul_jump_to = { triggers } ----
+// Parsed by the game's own trigger parser (ParseTriggerBlock 0x1403da9f0, THIS = system, scope 0x80) into an AND
+// container of our own (0xd8 bytes, AndTrigger ctor 0x1403de770 + the vtables of the template's valid_for_country
+// container), kept for the session. Evaluated like the game's valid_for_country (0x1407203a0): scope objects on the
+// stack (ctor 0x1404288f0, dtor 0x1402cf3f0; +0x08 type, +0x10 id, +0x38 from): THIS = system (0x80), FROM = the
+// fleet's owner (4), FROMFROM = the fleet (0x40); container vt + 0x10. Normal moves only (not the vanilla Jump
+// order): exits of our FTL classes whose departure / target system fails are removed. Result cached per day
+// (trigger, system, fleet). Notes: E:\REA\4.6.1\notes.md "Блоки условий компонентов".
+struct JumpTriggers {
+    std::uintptr_t from = 0, to = 0;
+};
+SRWLOCK g_jt_lock = SRWLOCK_INIT;
+std::unordered_map<std::uintptr_t, JumpTriggers> g_jump_triggers;  // component template -> containers
+std::atomic<int> g_jt_count{0};
+using ParseTriggerFn = void(__fastcall*)(std::uintptr_t reader, std::uintptr_t container, std::uint64_t scope);
+using ObjCtorFn = void(__fastcall*)(void* obj);
+ParseTriggerFn g_parse_trigger = nullptr;
+ObjCtorFn g_and_trigger_ctor = nullptr;
+ObjCtorFn g_scope_ctor = nullptr;
+ObjCtorFn g_scope_dtor = nullptr;
+constexpr std::uintptr_t kTmplValidContainer = 0x8f8;  // the template's own AND container (constructed before parsing)
+constexpr std::size_t kTriggerSize = 0xd8;
+constexpr std::size_t kScopeSize = 0x170;
+
+std::uintptr_t SafeNewTriggerContainer(std::uintptr_t tmpl) {
+    void* mem = _aligned_malloc(kTriggerSize, 16);
+    if (mem == nullptr) return 0;
+    std::memset(mem, 0, kTriggerSize);
+    const auto obj = reinterpret_cast<std::uintptr_t>(mem);
+    __try {
+        g_and_trigger_ctor(mem);
+        *reinterpret_cast<std::uintptr_t*>(obj) = *reinterpret_cast<const std::uintptr_t*>(tmpl + kTmplValidContainer);
+        *reinterpret_cast<std::uintptr_t*>(obj + 0xc0) = *reinterpret_cast<const std::uintptr_t*>(tmpl + kTmplValidContainer + 0xc0);
+        *reinterpret_cast<int*>(obj + 0xc8) = -1;
+        *reinterpret_cast<std::uint8_t*>(obj + 0xd0) = 1;
+        return obj;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;  // leaked on purpose: a half-built game object must not be freed
+    }
+}
+
+bool SafeParseTriggerBlock(std::uintptr_t reader, std::uintptr_t container) {
+    __try {
+        g_parse_trigger(reader, container, 0x80);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// Key name of a block value "ftl_overhaul_jump_from / _to = { ... }": 1 from, 2 to, 0 other.
+int SafeJumpTriggerKey(std::uintptr_t reader, int key) {
+    if (key != 0xf || reader == 0) return 0;  // kTokenWord
+    __try {
+        const char* kt = *reinterpret_cast<const char* const*>(reader + 0x48);
+        if (kt == nullptr || *reinterpret_cast<const int*>(reader + 0x278) != 3) return 0;  // not a block
+        if (std::strcmp(kt, "ftl_overhaul_jump_from") == 0) return 1;
+        if (std::strcmp(kt, "ftl_overhaul_jump_to") == 0) return 2;
+        return 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
+// true = handled (the key is one of the two blocks)
+bool TakeJumpTriggerBlock(std::uintptr_t tmpl, std::uintptr_t reader, int key) {
+    const int which = SafeJumpTriggerKey(reader, key);
+    if (which == 0) return false;
+    if (g_parse_trigger == nullptr || g_and_trigger_ctor == nullptr) return false;  // the game reports the key
+    const std::uintptr_t c = SafeNewTriggerContainer(tmpl);
+    if (c == 0 || !SafeParseTriggerBlock(reader, c)) {
+        FTL_LOG("jump triggers: component template %p: %s block could not be parsed", reinterpret_cast<void*>(tmpl),
+                which == 1 ? "ftl_overhaul_jump_from" : "ftl_overhaul_jump_to");
+        return c != 0;
+    }
+    AcquireSRWLockExclusive(&g_jt_lock);
+    JumpTriggers& jt = g_jump_triggers[tmpl];
+    (which == 1 ? jt.from : jt.to) = c;  // a second block of the same key replaces (the first stays allocated)
+    ReleaseSRWLockExclusive(&g_jt_lock);
+    g_jt_count.fetch_add(1, std::memory_order_relaxed);
+    FTL_LOG("jump triggers: component template %p: %s parsed (%d triggers)", reinterpret_cast<void*>(tmpl),
+            which == 1 ? "ftl_overhaul_jump_from" : "ftl_overhaul_jump_to",
+            static_cast<int>(SafeReadPtr(c + 0x8c) & 0xffffffffu));
+    return true;
+}
+
+// The jump triggers of the fleet's drive: the first ship's required components (as the FTL type).
+JumpTriggers FleetJumpTriggers(std::uintptr_t fleet) {
+    JumpTriggers r;
+    if (g_jt_count.load(std::memory_order_relaxed) == 0 || fleet == 0) return r;
+    const auto ids = game::FleetShipIds(fleet);
+    if (ids.empty()) return r;
+    const std::uintptr_t ship = game::ShipFromId(ids[0]);
+    if (ship == 0) return r;
+    std::uintptr_t templates[32];
+    const int n = game::RequiredTemplates(ship, templates, 32);
+    AcquireSRWLockShared(&g_jt_lock);
+    for (int i = 0; i < n; ++i) {
+        const auto it = g_jump_triggers.find(templates[i]);
+        if (it != g_jump_triggers.end()) {
+            r = it->second;
+            break;
+        }
+    }
+    ReleaseSRWLockShared(&g_jt_lock);
+    return r;
+}
+
+void SetRuleTriggers(Rules* rules, std::uintptr_t fleet) {
+    const JumpTriggers jt = FleetJumpTriggers(fleet);
+    rules->trig_from = jt.from;
+    rules->trig_to = jt.to;
+    if (jt.from != 0 || jt.to != 0) {
+        rules->fleet_id = static_cast<std::uint32_t>(SafeReadPtr(fleet + 0x30) & 0xffffffffu);
+        rules->country_id = game::FleetOwnerId(fleet);
+    }
+}
+
+bool SafeEvalJumpTrigger(std::uintptr_t trig, std::uint32_t system_id, std::uint32_t country_id, std::uint32_t fleet_id) {
+    if (trig == 0 || g_scope_ctor == nullptr || g_scope_dtor == nullptr) return true;
+    alignas(16) unsigned char fl[kScopeSize + 0x10];
+    alignas(16) unsigned char co[kScopeSize + 0x10];
+    alignas(16) unsigned char sy[kScopeSize + 0x10];
+    __try {
+        if (*reinterpret_cast<const int*>(trig + 0x8c) <= 0) return true;  // empty block
+        g_scope_ctor(fl);
+        g_scope_ctor(co);
+        g_scope_ctor(sy);
+        *reinterpret_cast<std::uint64_t*>(fl + 0x08) = 0x40;  // fleet
+        *reinterpret_cast<std::uint32_t*>(fl + 0x10) = fleet_id;
+        *reinterpret_cast<std::uint64_t*>(co + 0x08) = 4;     // country
+        *reinterpret_cast<std::uint32_t*>(co + 0x10) = country_id;
+        *reinterpret_cast<void**>(co + 0x38) = fl;            // country.from = fleet (FROMFROM of the system)
+        *reinterpret_cast<std::uint64_t*>(sy + 0x08) = 0x80;  // galactic object (system)
+        *reinterpret_cast<std::uint32_t*>(sy + 0x10) = system_id;
+        *reinterpret_cast<void**>(sy + 0x38) = co;            // system.from = country
+        using EvalFn = bool(__fastcall*)(std::uintptr_t, void*);
+        const std::uintptr_t vt = *reinterpret_cast<const std::uintptr_t*>(trig);
+        const bool ok = reinterpret_cast<EvalFn>(*reinterpret_cast<const std::uintptr_t*>(vt + 0x10))(trig, sy);
+        g_scope_dtor(sy);
+        g_scope_dtor(co);
+        g_scope_dtor(fl);
+        return ok;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return true;  // unreadable: no restriction
+    }
+}
+
+struct JtKey {
+    std::uintptr_t trig;
+    std::uint32_t system, fleet;
+    bool operator==(const JtKey& o) const { return trig == o.trig && system == o.system && fleet == o.fleet; }
+};
+struct JtKeyHash {
+    std::size_t operator()(const JtKey& k) const {
+        return std::hash<std::uint64_t>()(static_cast<std::uint64_t>(k.trig) ^ (static_cast<std::uint64_t>(k.system) << 20) ^
+                                          (static_cast<std::uint64_t>(k.fleet) * 0x9E3779B97F4A7C15ULL));
+    }
+};
+SRWLOCK g_jt_cache_lock = SRWLOCK_INIT;
+std::unordered_map<JtKey, bool, JtKeyHash> g_jt_cache;
+std::int64_t g_jt_cache_date = -2;
+std::atomic<long long> g_jt_evals{0}, g_jt_refused{0};
+std::int64_t SafeGameDate();
+
+// Trigger result for (trig, system, fleet), cached for the current game day.
+bool JumpTriggerOk(std::uintptr_t trig, std::uint32_t system_id, const Rules& rules) {
+    if (trig == 0) return true;
+    const JtKey key{trig, system_id, rules.fleet_id};
+    const std::int64_t date = SafeGameDate();
+    AcquireSRWLockShared(&g_jt_cache_lock);
+    if (g_jt_cache_date == date) {
+        const auto it = g_jt_cache.find(key);
+        if (it != g_jt_cache.end()) {
+            const bool v = it->second;
+            ReleaseSRWLockShared(&g_jt_cache_lock);
+            return v;
+        }
+    }
+    ReleaseSRWLockShared(&g_jt_cache_lock);
+    const bool ok = SafeEvalJumpTrigger(trig, system_id, rules.country_id, rules.fleet_id);
+    g_jt_evals.fetch_add(1, std::memory_order_relaxed);
+    AcquireSRWLockExclusive(&g_jt_cache_lock);
+    if (g_jt_cache_date != date || g_jt_cache.size() > 200000) {
+        g_jt_cache.clear();
+        g_jt_cache_date = date;
+    }
+    g_jt_cache[key] = ok;
+    ReleaseSRWLockExclusive(&g_jt_cache_lock);
+    return ok;
+}
+
+// Removes the exits of our FTL classes failing the fleet drive's jump triggers (departure: the node system).
+int JumpTriggerFilter(std::uintptr_t tls, const Rules& rules, std::uint32_t from_system, ExitTimes* times);
+
 int SafeTrapFilter(std::uintptr_t tls, const Rules& rules, ExitTimes* times) {
     int removed = 0;
     __try {
@@ -1048,6 +1262,72 @@ int SafeTrapFilter(std::uintptr_t tls, const Rules& rules, ExitTimes* times) {
     return removed;
 }
 std::atomic<long long> g_trap_exits_removed{0};
+
+int SafeReadExits(std::uintptr_t tls, std::uint32_t* out, int max) {
+    __try {
+        const std::uint32_t* data = *reinterpret_cast<std::uint32_t* const*>(tls + kTlsExitData);
+        const int count = *reinterpret_cast<const int*>(tls + kTlsExitCount);
+        const int n = count < max ? count : max;
+        for (int i = 0; i < n; ++i) out[i] = data[i];
+        return count <= max ? n : -1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
+int SafeWriteKeptExits(std::uintptr_t tls, const bool* keep, int count, ExitTimes* times) {
+    int removed = 0;
+    __try {
+        std::uint32_t* data = *reinterpret_cast<std::uint32_t**>(tls + kTlsExitData);
+        const bool aligned = times != nullptr && times->count == count;
+        int w = 0;
+        for (int i = 0; i < count; ++i) {
+            if (!keep[i]) {
+                ++removed;
+                continue;
+            }
+            if (aligned && w < kMaxExitTimes && i < kMaxExitTimes) {
+                times->id[w] = times->id[i];
+                times->time[w] = times->time[i];
+            }
+            data[w++] = data[i];
+        }
+        *reinterpret_cast<int*>(tls + kTlsExitCount) = w;
+        if (aligned) times->count = w < kMaxExitTimes ? w : kMaxExitTimes;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+    return removed;
+}
+
+int JumpTriggerFilter(std::uintptr_t tls, const Rules& rules, std::uint32_t from_system, ExitTimes* times) {
+    constexpr int kMax = 4096;
+    static thread_local std::uint32_t ids[kMax];
+    static thread_local bool keep[kMax];
+    const int n = SafeReadExits(tls, ids, kMax);
+    if (n <= 0) return 0;
+    const bool from_ok = JumpTriggerOk(rules.trig_from, from_system, rules);
+    int refused = 0;
+    for (int i = 0; i < n; ++i) {
+        keep[i] = true;
+        const std::uintptr_t b = game::BypassFromId(ids[i]);
+        if (b == 0) continue;
+        const types::BypassClass cls = types::ClassifyBypassType(game::BypassType(b));
+        if (cls == types::BypassClass::kVanilla || cls == types::BypassClass::kHyperRelay) continue;  // not the drive's jump
+        if (!from_ok) {
+            keep[i] = false;
+        } else if (rules.trig_to != 0) {
+            const std::uint32_t target =
+                cls == types::BypassClass::kWormholeStation ? BypassOwnerSystemId(b) : game::BypassSystemId(b);
+            keep[i] = JumpTriggerOk(rules.trig_to, target, rules);
+        }
+        if (!keep[i]) ++refused;
+    }
+    if (refused == 0) return 0;
+    g_jt_refused.fetch_add(refused, std::memory_order_relaxed);
+    static std::atomic<int> logs{0};
+    return SafeWriteKeptExits(tls, keep, n, times);
+}
 
 // Fast warp filter using the neighbour cache (defined further below); returns the
 // number of removed exits, or -2 if the cache could not be used.
@@ -1422,6 +1702,10 @@ void __fastcall HookBuildBypassExits(std::uintptr_t system) {
             removed = (removed > 0 ? removed : 0) + trapped;
         }
     }
+    if ((rules.trig_from != 0 || rules.trig_to != 0) && rules.ftl != Ftl::kHyper) {
+        const int refused = JumpTriggerFilter(tls, rules, t_from_system, &t_exit_times);
+        if (refused > 0) removed = (removed > 0 ? removed : 0) + refused;
+    }
     if (removed > 0) {
         g_exits_removed.fetch_add(removed, std::memory_order_relaxed);
     } else if (removed < 0 && g_log_filter.fetch_add(1) < 20) {
@@ -1559,7 +1843,18 @@ std::uintptr_t* __fastcall HookPathQueryParamsInit(std::uintptr_t* out, std::uin
             t_query_stamp_next = (t_query_stamp_next + 1) % 8;
         }
         q->params = reinterpret_cast<std::uintptr_t>(out);
-        q->stamp = info.type == Ftl::kWormhole ? WormholeStamp(fleet) : WarpStamp(info.warp_range);
+        q->stamp = info.type == Ftl::kWormhole ? WormholeStamp(fleet)
+                                                 : WarpStamp(info.jump ? -info.warp_range : info.warp_range);  // jump: other costs
+        {
+            // drive jump triggers: the paths depend on the fleet (FROMFROM), its owner and the day
+            const JumpTriggers jt = FleetJumpTriggers(fleet);
+            if (jt.from != 0 || jt.to != 0) {
+                std::uint64_t h = (q->stamp * 1099511628211ULL) ^ jt.from ^ (jt.to << 7) ^ (SafeReadPtr(fleet + 0x30) & 0xffffffffu) ^
+                                  (static_cast<std::uint64_t>(SafeGameDate()) << 32);
+                h ^= h >> 29;
+                q->stamp = static_cast<std::uint32_t>(h & 0xffffffu) ? static_cast<std::uint32_t>(h & 0xffffffu) : 1;
+            }
+        }
         // a trapped fleet (FTL inhibitor) has other paths than the free ones: own stamp
         std::uint32_t trap_system = 0xffffffffu, trap_to = 0xffffffffu;
         FleetTrap(fleet, &trap_system, &trap_to);
@@ -1592,17 +1887,19 @@ using CanTransferShipFn = bool(__fastcall*)(std::uintptr_t fleet, std::uintptr_t
                                             int mode, std::uintptr_t tooltip);
 CanTransferShipFn g_orig_can_transfer = nullptr;
 
+thread_local bool t_allow_mixed = false;  // create_ship: a ship of another FTL type may join (split the next day)
+
 bool __fastcall HookCanTransferShip(std::uintptr_t fleet, std::uintptr_t ship, char flag, int mode,
                                     std::uintptr_t tooltip) {
     const bool allowed = g_orig_can_transfer(fleet, ship, flag, mode, tooltip);
-    if (fleet == 0 || ship == 0) return allowed;
+    if (fleet == 0 || ship == 0 || t_allow_mixed) return allowed;
     const auto ids = game::FleetShipIds(fleet);
     if (ids.empty()) return allowed;  // empty fleet accepts any ship
     const std::uintptr_t first = game::ShipFromId(ids[0]);
     if (first == 0 || first == ship) return allowed;
     const Ftl a = types::ShipFtlType(ship);
     const Ftl b = types::ShipFtlType(first);
-    if (a == b) return allowed;
+    if (a == b && types::ShipIsJump(ship) == types::ShipIsJump(first)) return allowed;
     // the vanilla key for mixed FTL types (vanilla writes it only for hyperlane / no-hyperlane ships)
     if (tooltip != 0 && allowed) AppendRefusal(tooltip, "SHIP_TRANSFER_DIFFERENT_FTL");
     if (!allowed) return false;
@@ -1637,6 +1934,7 @@ bool __fastcall HookMergeIsValid(std::uintptr_t cmd, std::uintptr_t tooltip) {
     const int n = SafeCommandFleetIds(cmd, ids, 64);
     bool have = false;
     Ftl first = Ftl::kHyper;
+    bool first_jump = false;
     for (int i = 0; i < n; ++i) {
         const types::FleetFtlInfo info = types::FleetFtl(game::FleetFromId(ids[i]));
         if (!info.ok) continue;
@@ -1644,12 +1942,203 @@ bool __fastcall HookMergeIsValid(std::uintptr_t cmd, std::uintptr_t tooltip) {
         if (!have) {
             have = true;
             first = t;
-        } else if (t != first) {
+            first_jump = info.jump;
+        } else if (t != first || info.jump != first_jump) {
             if (tooltip != 0) AppendRefusal(tooltip, "SHIP_TRANSFER_DIFFERENT_FTL");
             return false;
         }
     }
     return valid;
+}
+
+
+// ---- Mixed FTL fleets (user request 2026-12-09) ----
+// 1) Split: every day (GameState::DailyUpdate 0x1402f9ac0, main thread, fleets in table order: deterministic) a fleet
+//    whose ships have different FTL types (type + jump drive) gives the ships of another type than its first ship to a
+//    new fleet: MoveShipsToFleetCommand (the fleet view's "split", ctor 0x140b5afe0(cmd, country = fleet + 0x448,
+//    vector<u32> ships, target 0 = new fleet, select mode 2 = none); vt + 0x40 IsValid, + 0x48 Execute, + 0 dtor)
+//    executed directly in the simulation (not posted: every client runs the same daily code). Fleets in FTL
+//    (+0x690 == 4) or refused by IsValid are retried the next day. Several other types: split again the next day.
+// 2) create_ship (0x14186cfd0) checks CanTransferShip first; a refusal left the ship without a fleet ("cannot add ship
+//    to fleet"): during create_ship our FTL refusal is off (the fleet is split the next day).
+// 3) Fleet manager: AvailableDesigns::Fill (0x141603510; template = arg 3) -> AppendAvailableDesigns (0x1416030b0,
+//    {begin,end} of design ids): ids of designs of another FTL type than the template's are left out;
+//    AddDesignToFleetTemplateCommand::IsValid (0x141ee3270; +0x20 template id, +0x28 DesignRef, +0x554 stage) refuses
+//    them (AI, multiplayer). Template: entries +0x28 (0x560 each, count +0x34): +0x20 DesignRef, +0x54c stage.
+struct FtlKey {
+    Ftl type = Ftl::kHyper;
+    bool jump = false;
+    bool operator==(const FtlKey& o) const { return type == o.type && jump == o.jump; }
+    bool operator!=(const FtlKey& o) const { return !(*this == o); }
+};
+
+FtlKey ShipKey(std::uintptr_t ship) { return FtlKey{types::ShipFtlType(ship), types::ShipIsJump(ship)}; }
+
+FtlKey DesignKey(std::uintptr_t design, int stage) {
+    std::uintptr_t templates[32];
+    const int n = game::DesignRequiredTemplates(design, stage, templates, 32);
+    FtlKey k;
+    types::TemplatesFtl(templates, n, &k.type, &k.jump);
+    return k;
+}
+
+std::uintptr_t g_design_table_var = 0, g_template_table_var = 0;
+
+// FTL type of a fleet template: its first design; false if empty.
+bool TemplateKey(std::uintptr_t tmpl, FtlKey* key) {
+    if (tmpl == 0) return false;
+    const std::uintptr_t entries = SafeReadPtr(tmpl + 0x28);
+    const int n = static_cast<int>(SafeReadPtr(tmpl + 0x34) & 0xffffffffu);
+    for (int i = 0; i < n && i < 256 && entries != 0; ++i) {
+        const std::uintptr_t e = entries + static_cast<std::uintptr_t>(i) * 0x560;
+        const std::uintptr_t design = game::DesignOfRef(e + 0x20);
+        if (design == 0) continue;
+        *key = DesignKey(design, static_cast<int>(SafeReadPtr(e + 0x54c) & 0xffffffffu));
+        return true;
+    }
+    return false;
+}
+
+// -- split --
+using MoveShipsCtorFn = void(__fastcall*)(void* cmd, std::uint32_t country, const void* ships, std::uintptr_t target, int mode);
+MoveShipsCtorFn g_move_ships_ctor = nullptr;
+struct U32Vector {
+    const std::uint32_t* begin;
+    const std::uint32_t* end;
+    const std::uint32_t* cap;
+};
+std::atomic<long long> g_fleets_split{0};
+
+bool SafeRunMoveShips(std::uint32_t country, const std::uint32_t* ids, int n) {
+    void* mem = _aligned_malloc(0x100, 16);
+    if (mem == nullptr) return false;
+    std::memset(mem, 0, 0x100);
+    bool done = false;
+    __try {
+        const U32Vector v{ids, ids + n, ids + n};
+        g_move_ships_ctor(mem, country, &v, 0, 2);
+        const std::uintptr_t vt = *reinterpret_cast<const std::uintptr_t*>(mem);
+        using IsValidFn = bool(__fastcall*)(void*, std::uintptr_t);
+        using ExecFn = void(__fastcall*)(void*);
+        using DtorFn = void(__fastcall*)(void*, int);
+        if (reinterpret_cast<IsValidFn>(*reinterpret_cast<const std::uintptr_t*>(vt + 0x40))(mem, 0)) {
+            reinterpret_cast<ExecFn>(*reinterpret_cast<const std::uintptr_t*>(vt + 0x48))(mem);
+            done = true;
+        }
+        reinterpret_cast<DtorFn>(*reinterpret_cast<const std::uintptr_t*>(vt))(mem, 0);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        FTL_LOG("mixed fleets: exception while splitting a fleet");
+    }
+    _aligned_free(mem);
+    return done;
+}
+
+void SplitMixedFleets() {
+    if (g_move_ships_ctor == nullptr) return;
+    const std::uintptr_t table = game::FleetTableVar();
+    const std::uint32_t slots = game::TableSlots(table);
+    std::vector<std::uint32_t> other;
+    for (std::uint32_t i = 0; i < slots; ++i) {
+        const std::uintptr_t fleet = game::TableSlot(table, i);
+        if (fleet == 0 || !IsFleetObject(fleet)) continue;
+        const auto ids = game::FleetShipIds(fleet);
+        if (ids.size() < 2) continue;
+        const std::uintptr_t first = game::ShipFromId(ids[0]);
+        if (first == 0) continue;
+        const FtlKey k0 = ShipKey(first);
+        other.clear();
+        for (std::size_t j = 1; j < ids.size(); ++j) {
+            const std::uintptr_t s = game::ShipFromId(ids[j]);
+            if (s != 0 && ShipKey(s) != k0) other.push_back(ids[j]);
+        }
+        if (other.empty()) continue;
+        if ((SafeReadPtr(fleet + 0x690) & 0xffffffffu) == 4) continue;  // in FTL: next day
+        const auto country = static_cast<std::uint32_t>(SafeReadPtr(fleet + 0x448) & 0xffffffffu);
+        const bool ok = SafeRunMoveShips(country, other.data(), static_cast<int>(other.size()));
+        if (ok) g_fleets_split.fetch_add(1, std::memory_order_relaxed);
+        static std::atomic<int> logs{0};
+    }
+}
+
+using DailyUpdateFn = void(__fastcall*)(std::uintptr_t gs);
+DailyUpdateFn g_orig_daily_update = nullptr;
+void __fastcall HookDailyUpdate(std::uintptr_t gs) {
+    g_orig_daily_update(gs);
+    SplitMixedFleets();
+}
+
+using Passthrough6Fn = std::uintptr_t(__fastcall*)(std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t,
+                                                   std::uintptr_t, std::uintptr_t);
+Passthrough6Fn g_orig_create_ship = nullptr;
+std::uintptr_t __fastcall HookCreateShip(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d, std::uintptr_t e,
+                                         std::uintptr_t f) {
+    const bool saved = t_allow_mixed;
+    t_allow_mixed = true;
+    const std::uintptr_t r = g_orig_create_ship(a, b, c, d, e, f);
+    t_allow_mixed = saved;
+    return r;
+}
+
+// -- fleet manager --
+thread_local std::uintptr_t t_fm_template = 0;
+Passthrough6Fn g_orig_fm_fill = nullptr;
+Passthrough6Fn g_orig_fm_append = nullptr;
+
+std::uintptr_t __fastcall HookFmFill(std::uintptr_t list, std::uintptr_t country, std::uintptr_t tmpl, std::uintptr_t window,
+                                     std::uintptr_t grid, std::uintptr_t f) {
+    const std::uintptr_t saved = t_fm_template;
+    t_fm_template = tmpl;
+    const std::uintptr_t r = g_orig_fm_fill(list, country, tmpl, window, grid, f);
+    t_fm_template = saved;
+    return r;
+}
+
+std::uintptr_t __fastcall HookFmAppend(std::uintptr_t range, std::uintptr_t country, std::uintptr_t out, std::uintptr_t d,
+                                       std::uintptr_t e, std::uintptr_t f) {
+    FtlKey key;
+    if (t_fm_template == 0 || range == 0 || g_design_table_var == 0 || !TemplateKey(t_fm_template, &key)) {
+        return g_orig_fm_append(range, country, out, d, e, f);
+    }
+    const auto* b = reinterpret_cast<const std::uint32_t*>(SafeReadPtr(range));
+    const auto* en = reinterpret_cast<const std::uint32_t*>(SafeReadPtr(range + 8));
+    std::vector<std::uint32_t> kept;
+    const std::ptrdiff_t n = (b != nullptr && en != nullptr && en >= b) ? en - b : 0;
+    int removed = 0;
+    for (std::ptrdiff_t i = 0; i < n && i < 100000; ++i) {
+        const auto id = static_cast<std::uint32_t>(SafeReadPtr(reinterpret_cast<std::uintptr_t>(b + i)) & 0xffffffffu);
+        const std::uintptr_t design = game::ObjectFromTable(g_design_table_var, id, 0x10);
+        {
+            static std::atomic<int> diag{0};
+            if (diag.fetch_add(1, std::memory_order_relaxed) < 40) {
+                std::uintptr_t tl[32];
+                const int nt = design ? game::DesignRequiredTemplates(design, 0, tl, 32) : -1;
+                const FtlKey dk = design ? DesignKey(design, 0) : FtlKey{};
+            }
+        }
+        if (design != 0 && DesignKey(design, 0) != key) {
+            ++removed;
+            continue;
+        }
+        kept.push_back(id);
+    }
+    const U32Vector v{kept.data(), kept.data() + kept.size(), kept.data() + kept.size()};
+    return g_orig_fm_append(reinterpret_cast<std::uintptr_t>(&v), country, out, d, e, f);
+}
+
+using CmdIsValidFn = bool(__fastcall*)(std::uintptr_t cmd, std::uintptr_t tooltip);
+CmdIsValidFn g_orig_add_design_valid = nullptr;
+bool __fastcall HookAddDesignValid(std::uintptr_t cmd, std::uintptr_t tooltip) {
+    const bool valid = g_orig_add_design_valid(cmd, tooltip);
+    if (!valid || cmd == 0 || g_template_table_var == 0) return valid;
+    const std::uintptr_t tmpl =
+        game::ObjectFromTable(g_template_table_var, static_cast<std::uint32_t>(SafeReadPtr(cmd + 0x20) & 0xffffffffu), 0x08);
+    FtlKey key;
+    if (!TemplateKey(tmpl, &key)) return valid;  // empty template: any design
+    const std::uintptr_t design = game::DesignOfRef(cmd + 0x28);
+    if (design == 0) return valid;
+    if (DesignKey(design, static_cast<int>(SafeReadPtr(cmd + 0x554) & 0xffffffffu)) == key) return valid;
+    if (tooltip != 0) AppendRefusal(tooltip, "SHIP_TRANSFER_DIFFERENT_FTL");
+    return false;
 }
 
 // ---- TickTransit(movement): warp flight time ----
@@ -1777,8 +2266,22 @@ bool SafeWarpFlightTick(std::uintptr_t move, std::uintptr_t step) {
     }
 }
 
+// Jump drive fleets without ftl_overhaul_speed: no flight through space (instant transit, as 1.9 jump drives).
+bool InstantJump(const types::FleetFtlInfo& info) { return info.jump && !info.jump_flies; }
+
+bool MoveFleetIsJump(std::uintptr_t move) {
+    const std::uintptr_t fleet = SafeReadPtr(move + kMoveFleet);
+    return IsFleetObject(fleet) && InstantJump(types::FleetFtl(fleet));
+}
+
+bool SegmentFleetIsJump(std::uintptr_t seg) {
+    const std::uintptr_t fleet = game::FleetFromId(static_cast<std::uint32_t>(SafeReadPtr(seg + 0x34) & 0xffffffffu));
+    return fleet != 0 && InstantJump(types::FleetFtl(fleet));
+}
+
 void __fastcall HookTickTransit(std::uintptr_t move) {
-    const std::uintptr_t step = move ? SafeWarpFlightStep(move) : 0;
+    std::uintptr_t step = move ? SafeWarpFlightStep(move) : 0;
+    if (step != 0 && MoveFleetIsJump(move)) step = 0;  // vanilla bypass transit: instant
     if (step != 0 && SafeWarpFlightTick(move, step)) {
         g_flight_ticks.fetch_add(1, std::memory_order_relaxed);
         return;
@@ -1873,7 +2376,7 @@ std::int64_t SafeWarpSegmentTime(std::uintptr_t seg) {
 std::int64_t* __fastcall HookSegmentTime(std::uintptr_t seg, std::int64_t* out) {
     std::int64_t* r = g_orig_segment_time(seg, out);
     if (seg == 0 || out == nullptr) return r;
-    const std::int64_t t = SafeWarpSegmentTime(seg);
+    const std::int64_t t = SegmentFleetIsJump(seg) ? -1 : SafeWarpSegmentTime(seg);
     if (t >= 0) {
         // Method 1: vanilla time is 0 (bypass) -> add; method 0: vanilla computed a
         // hyperlane flight -> replace it.
@@ -2053,12 +2556,12 @@ std::int64_t* __fastcall HookStepTime(std::int64_t* out, std::uintptr_t system, 
 }
 
 // ---- Own connection_type values ----
-// BypassType::ParseKey(type, node, key_id): key 0x3ae2 = connection_type; the value
+// BypassType::ParseKey(type, node, key_id): key 0x3ae3 (4.6.2) = connection_type; the value
 // word's token id is at node + 0x278 and its text at *(char**)(node + 0x288).
 // Unknown words become 5 ("no connections"); we turn "warp" into 6 and "wormhole" into 7.
 using ParseKeyFn = std::uintptr_t(__fastcall*)(std::uintptr_t type, std::uintptr_t node, int key);
 ParseKeyFn g_orig_parse_key = nullptr;
-constexpr int kKeyConnectionType = 0x3ae2;
+constexpr int kKeyConnectionType = 0x3ae3;  // 4.6.2 (4.6.1: 0x3ae2)
 constexpr std::uintptr_t kNodeText = 0x288;
 constexpr std::uintptr_t kTypeConnection = 0x654;
 
@@ -2141,6 +2644,7 @@ bool TakeScriptField(bool component, std::uintptr_t obj, std::uintptr_t reader, 
 
 void __fastcall HookComponentParseKey(std::uintptr_t self, std::uintptr_t reader, int key) {
     // self = the template's parser part (template + 0x78)
+    if (self != 0 && TakeJumpTriggerBlock(self - 0x78, reader, key)) return;
     if (self != 0 && TakeScriptField(true, self - 0x78, reader, key)) return;
     g_orig_component_parse(self, reader, key);
 }
@@ -2640,7 +3144,7 @@ int SafeCompactWithList(std::uintptr_t tls, const ExitArray& a, const Rules& rul
     int removed = 0;
     __try {
         const std::int64_t r2 = rules.warp_range * rules.warp_range;
-        const bool list_usable = types::BypassUsableBy(list_type, rules.ftl);  // ftl_overhaul_users
+        const bool list_usable = types::BypassUsableBy(list_type, rules.ftl, rules.jump);  // ftl_overhaul_users
         const std::uint32_t* ids = list.ids.data();
         const std::size_t n = list.ids.size();
         int w = 0;
@@ -3286,7 +3790,8 @@ std::uint64_t __fastcall HookWindup(std::uintptr_t seg, std::uintptr_t x) {
         const std::uint64_t r = g_orig_windup(seg, x);
         return r;
     }
-    const std::uint64_t t = WarpPhaseTicks(dist, info.windup_k);
+    const std::uint64_t t = info.jump ? static_cast<std::uint64_t>(info.windup_k > 0 ? info.windup_k / types::kFixedOne : 0)
+                                      : WarpPhaseTicks(dist, info.windup_k);
     return t;
 }
 
@@ -3297,7 +3802,8 @@ std::uint64_t __fastcall HookWinddown(std::uintptr_t seg, std::uintptr_t x) {
         const std::uint64_t r = g_orig_winddown(seg, x);
         return r;
     }
-    const std::uint64_t t = WarpPhaseTicks(dist, info.winddown_k);
+    const std::uint64_t t = info.jump ? static_cast<std::uint64_t>(info.winddown_k > 0 ? info.winddown_k / types::kFixedOne : 0)
+                                      : WarpPhaseTicks(dist, info.winddown_k);
     return t;
 }
 
@@ -3405,29 +3911,29 @@ bool WormholePair(std::uintptr_t x, std::uintptr_t y, std::uint32_t owner, std::
 // Whether a fleet of type `ftl` may enter / leave through bypass `b` (ftl_overhaul_users; hyperdrive
 // fleets have no drive range for warp nodes). The exit filter already chose the systems; this only
 // keeps BuildFleetRoute from naming a bypass of the pair the fleet cannot use.
-bool PairBypassUsable(std::uintptr_t b, Ftl ftl) {
+bool PairBypassUsable(std::uintptr_t b, Ftl ftl, bool jump = false) {
     if (b == 0) return false;
     const std::uintptr_t type = game::BypassType(b);
-    if (!types::BypassUsableBy(type, ftl)) return false;
+    if (!types::BypassUsableBy(type, ftl, jump)) return false;
     return !(ftl == Ftl::kHyper && types::ClassifyBypassType(type) == types::BypassClass::kWarpNode);
 }
 
 // The game picks the first bypass of X with a link into Y (anchors link everywhere, so a hyperdrive
 // fleet's relay step became an anchor step): the first pair the fleet may use instead.
-bool UsablePair(std::uintptr_t x, std::uintptr_t y, Ftl ftl, std::uintptr_t* entry, std::uintptr_t* exit) {
+bool UsablePair(std::uintptr_t x, std::uintptr_t y, Ftl ftl, std::uintptr_t* entry, std::uintptr_t* exit, bool jump = false) {
     const std::uint32_t y_id = game::SystemId(y);
     const std::uintptr_t ids = SafeReadPtr(x + 0x670);
     const int n = static_cast<int>(SafeReadPtr(x + 0x67c) & 0xffffffffu);
     for (int i = 0; i < n && i < 256 && ids != 0; ++i) {
         const std::uintptr_t b =
             game::BypassFromId(static_cast<std::uint32_t>(SafeReadPtr(ids + 4 * static_cast<std::uintptr_t>(i)) & 0xffffffffu));
-        if (b == 0 || (SafeReadPtr(b + 0x68) & 0xff) == 0 || !PairBypassUsable(b, ftl)) continue;
+        if (b == 0 || (SafeReadPtr(b + 0x68) & 0xff) == 0 || !PairBypassUsable(b, ftl, jump)) continue;
         const int nl = static_cast<int>(SafeReadPtr(b + 0x4c) & 0xffffffffu);
         const std::uintptr_t links = SafeReadPtr(b + 0x40);
         for (int j = 0; j < nl && j < 65536 && links != 0; ++j) {
             const std::uintptr_t c = game::BypassFromId(
                 static_cast<std::uint32_t>(SafeReadPtr(links + 4 * static_cast<std::uintptr_t>(j)) & 0xffffffffu));
-            if (c == 0 || game::BypassSystemId(c) != y_id || !PairBypassUsable(c, ftl)) continue;
+            if (c == 0 || game::BypassSystemId(c) != y_id || !PairBypassUsable(c, ftl, jump)) continue;
             *entry = b;
             *exit = c;
             return true;
@@ -3457,11 +3963,13 @@ void __fastcall HookResolvePair(std::uintptr_t x, std::uintptr_t y, std::uintptr
     // without a fleet (e.g. the relay lane colour of the map, 0x141066ef0: a lane is "connected" only
     // if the pair is two relays): the rules of a search without a fleet (hyperspace; a conquest path
     // of a warp / wormhole country: its rules)
-    const Ftl ftl = fleet != 0 ? types::FleetFtl(fleet).type : (t_conquest.on ? t_conquest.rules.ftl : Ftl::kHyper);
+    const types::FleetFtlInfo fi = fleet != 0 ? types::FleetFtl(fleet) : types::FleetFtlInfo{};
+    const Ftl ftl = fleet != 0 ? fi.type : (t_conquest.on ? t_conquest.rules.ftl : Ftl::kHyper);
+    const bool jump = fleet != 0 && fi.jump;
     if (ftl == Ftl::kWormhole) return;  // its own pair rule above
-    if (PairBypassUsable(*entry, ftl) && PairBypassUsable(*exit, ftl)) return;
+    if (PairBypassUsable(*entry, ftl, jump) && PairBypassUsable(*exit, ftl, jump)) return;
     std::uintptr_t e = 0, x2 = 0;
-    if (!UsablePair(x, y, ftl, &e, &x2)) return;  // none: keep the game's choice
+    if (!UsablePair(x, y, ftl, &e, &x2, jump)) return;  // none: keep the game's choice
     [[maybe_unused]] const std::uintptr_t old_entry = *entry;
     *entry = e;
     *exit = x2;
@@ -3763,19 +4271,19 @@ std::vector<InhibitorSystem> InhibitorSystems() {
 
 bool SafeIgnoresInhibitors(std::uintptr_t country) {
     __try {
-        const std::uintptr_t type = *reinterpret_cast<const std::uintptr_t*>(country + 0x2ee8);
+        const std::uintptr_t type = *reinterpret_cast<const std::uintptr_t*>(country + 0x2f28);
         return type != 0 && ((*reinterpret_cast<const std::uint64_t*>(type + 0x80) >> 49) & 1) != 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
 }
 
-// Country type key (type = country + 0x2ee8; key std::string at type + 0x20, size + 0x30,
+// Country type key (type = country + 0x2f28; key std::string at type + 0x20, size + 0x30,
 // capacity + 0x38) -> out; false on error.
 bool SafeCountryTypeKey(std::uintptr_t country, char* out, std::size_t cap) {
     out[0] = 0;
     __try {
-        const std::uintptr_t type = *reinterpret_cast<const std::uintptr_t*>(country + 0x2ee8);
+        const std::uintptr_t type = *reinterpret_cast<const std::uintptr_t*>(country + 0x2f28);
         if (type == 0) return false;
         const std::uint64_t n = *reinterpret_cast<const std::uint64_t*>(type + 0x30);
         const std::uint64_t c = *reinterpret_cast<const std::uint64_t*>(type + 0x38);
@@ -3949,6 +4457,7 @@ std::int64_t WarpCircleRange(std::uintptr_t fleet) {
     // Wormhole fleets: no circle around the fleet; the wormhole ranges are drawn around the
     // player's stations (see "Wormhole station circles").
     if (info.type != Ftl::kWarp || info.warp_range <= 0) return 0;
+    if (info.jump) return 0;  // jump drive fleets: the vanilla circle of the Jump order range
     return info.warp_range;
 }
 
@@ -4480,7 +4989,7 @@ std::uintptr_t JumpEntryBypass(std::uintptr_t move) {
         // the step copy may still name the bypass the game first picked for the pair (a hyperdrive
         // fleet's relay jump showed the target's warp anchor there): only a bypass the fleet may use
         const std::uintptr_t fleet = SafeReadPtr(move + kMoveFleet);
-        if (b != 0 && (!IsFleetObject(fleet) || PairBypassUsable(b, types::FleetFtl(fleet).type))) return b;
+        if (b != 0 && (!IsFleetObject(fleet) || PairBypassUsable(b, types::FleetFtl(fleet).type, types::FleetFtl(fleet).jump))) return b;
     }
     const int count = static_cast<int>(SafeReadPtr(move + kMoveStepCount) & 0xffffffffu);
     const std::uintptr_t steps = SafeReadPtr(move + kMoveStep);
@@ -4564,6 +5073,60 @@ std::uintptr_t __fastcall HookStartJump(std::uintptr_t move, std::uintptr_t wayp
         char type_key[64];
         SafeCountryTypeKey(game::CountryFromId(game::FleetOwnerId(fleet)), type_key, sizeof(type_key));
     }
+    return r;
+}
+
+// ---- AI: the Jump order around FTL inhibitors (user decision 2026-12-09, variant A) ----
+// The vanilla AI turns a fleet's move order into the Jump order (AI::TryJumpDrive 0x140d2ff60 in 4.6.2: all ships
+// with jump drives, cooldown, target at least MIN_DISTANCE_TO_JUMP jumps away by Country::GetJumps, bravery
+// AI_JUMP_DRIVE_BRAVERY; the order's range is checked when it is posted). When the fleet's normal route to its target
+// would be caught by a hostile FTL inhibitor (the StartJump check on every bypass step) or the fleet is trapped in an
+// inhibitor's system, the GetJumps call of that function answers "far" (0x7fff): the AI jumps even to a near target.
+// Bravery and range stay vanilla.
+thread_local std::uintptr_t t_ai_jump_fleet = 0;
+std::uintptr_t g_ai_jump_ret = 0;
+std::atomic<long long> g_ai_jump_forced{0};
+
+bool AiRouteBlockedByInhibitor(std::uintptr_t fleet) {
+    if (!IsFleetObject(fleet)) return false;
+    const std::uintptr_t country = game::CountryFromId(game::FleetOwnerId(fleet));
+    if (country == 0 || SafeIgnoresInhibitors(country) || IsMonsterCountry(country)) return false;
+    std::uint32_t trap_system = 0xffffffffu, trap_to = 0xffffffffu;
+    FleetTrap(fleet, &trap_system, &trap_to);
+    if (trap_system != 0xffffffffu) return true;  // in a hostile inhibitor's system: only back where it came from
+    const std::vector<InhibitorSystem> inh = InhibitorSystems();
+    if (inh.empty()) return false;
+    const std::uintptr_t move = fleet + kFleetMove;
+    std::uint32_t prev = static_cast<std::uint32_t>(SafeReadPtr(move + kMovePos + 0x20) & 0xffffffffu);
+    const int count = static_cast<int>(SafeReadPtr(move + kMoveStepCount) & 0xffffffffu);
+    const std::uintptr_t steps = SafeReadPtr(move + kMoveStep);
+    for (int i = 0; i < count && i < 64 && steps != 0; ++i) {
+        const std::uintptr_t s = steps + static_cast<std::uintptr_t>(i) * 0x30;
+        const auto sys = static_cast<std::uint32_t>(SafeReadPtr(s + 0x20) & 0xffffffffu);
+        const auto method = static_cast<int>(SafeReadPtr(s + 0x28) & 0xffffffffu);
+        if (method == 1 && sys != prev && sys != 0xffffffffu && prev != 0xffffffffu) {
+            const std::uintptr_t b = game::BypassFromId(static_cast<std::uint32_t>(SafeReadPtr(s + 0x2c) & 0xffffffffu));
+            const int mode = b != 0 ? types::BypassInhibitable(game::BypassType(b)) : 0;
+            if (mode > 0) {
+                std::uint32_t center = prev;
+                const std::int64_t reach = mode == 2 ? JumpReach(fleet, b, prev, sys, &center) : 0;
+                const std::uint32_t catcher = CatchingInhibitor(fleet, country, prev, sys, inh, center, reach);
+                if (catcher != 0xffffffffu) return true;
+            }
+        }
+        if (sys != 0xffffffffu) prev = sys;
+    }
+    return false;
+}
+
+using AiJumpFn = std::uint64_t(__fastcall*)(std::uintptr_t minister, std::uintptr_t fleet, char flag);
+AiJumpFn g_orig_ai_jump = nullptr;
+
+std::uint64_t __fastcall HookAiJump(std::uintptr_t minister, std::uintptr_t fleet, char flag) {
+    const std::uintptr_t saved = t_ai_jump_fleet;
+    t_ai_jump_fleet = fleet;
+    const std::uint64_t r = g_orig_ai_jump(minister, fleet, flag);
+    t_ai_jump_fleet = saved;
     return r;
 }
 
@@ -7443,8 +8006,8 @@ void SafeSensorFleets(std::uintptr_t* ctx, std::uintptr_t a, std::uintptr_t b, b
         const std::uintptr_t country = ctx[0];
         auto* flags = reinterpret_cast<std::uint8_t*>(ctx[3]);
         const std::uint32_t nflags = *reinterpret_cast<const std::uint32_t*>(reinterpret_cast<std::uintptr_t>(ctx) + 0x24);
-        const auto* ids = *reinterpret_cast<const std::uint32_t* const*>(country + 0x3120);
-        const int n = *reinterpret_cast<const int*>(country + 0x312c);
+        const auto* ids = *reinterpret_cast<const std::uint32_t* const*>(country + 0x3160);
+        const int n = *reinterpret_cast<const int*>(country + 0x316c);
         for (int i = 0; i < n && ids != nullptr; ++i) {
             const std::uintptr_t fleet = game::FleetFromId(ids[i]);
             if (fleet == 0) continue;
@@ -7669,7 +8232,7 @@ std::uint16_t __fastcall HookJumpMatrix(std::uintptr_t m, std::uintptr_t a, std:
 
 // ---- Outpost influence cost by distance for empires without hyperlanes ----
 // OutpostCost (0x1407fe390): 75 + 75 x (jumps - 1), jumps = hyperlane jumps from the nearest own
-// system (JumpsFromEmpire(country + 0x3320, system), 0x140bb5c30). For a country of
+// system (JumpsFromEmpire(country + 0x3360, system), 0x140bb5c30). For a country of
 // FTL type warp / wormhole the call from OutpostCost answers ceil(distance to the nearest own system /
 // 10 units) instead (at least 1). Only that call site (return address); integer math.
 using JumpsFromEmpireFn = int(__fastcall*)(std::uintptr_t obj, std::uintptr_t system);
@@ -7708,7 +8271,7 @@ int OutpostJumpsByDistance(std::uintptr_t country, std::uintptr_t system) {
 int __fastcall HookJumpsFromEmpire(std::uintptr_t obj, std::uintptr_t system) {
     const auto ret = reinterpret_cast<std::uintptr_t>(_ReturnAddress());
     if ((ret == g_outpost_jumps_ret || (ret == g_claim_jumps_ret && g_claim_jumps_ret != 0)) && obj != 0 && system != 0) {
-        const std::uintptr_t country = obj - 0x3320;
+        const std::uintptr_t country = obj - 0x3360;
         // with the country's own path searches (anchors within NEIGHBOR_DISTANCE) the game counts the
         // jumps itself (cache C); the straight-distance answer only without them
         if (CountrySeesByDistance(country) && !g_country_ftl_paths.load(std::memory_order_relaxed)) {
@@ -7953,6 +8516,14 @@ std::uintptr_t DistanceOwnerOf(std::uintptr_t given, std::uintptr_t a, std::uint
 }
 
 std::uint16_t __fastcall HookGetJumps(std::uintptr_t country, std::uintptr_t a, std::uintptr_t b, int alt) {
+    if (t_ai_jump_fleet != 0 && reinterpret_cast<std::uintptr_t>(_ReturnAddress()) == g_ai_jump_ret) {
+        const std::uint16_t j = g_orig_get_jumps(country, a, b, alt);
+        if (AiRouteBlockedByInhibitor(t_ai_jump_fleet)) {
+            const long long n = g_ai_jump_forced.fetch_add(1, std::memory_order_relaxed);
+            return 0x7fff;
+        }
+        return j;
+    }
     if (reinterpret_cast<std::uintptr_t>(_ReturnAddress()) == g_trig_jumps_ret && a != 0 && b != 0) {
         const std::uintptr_t owner = DistanceOwnerOf(country, a, b);
         unsigned char out[16] = {};
@@ -8056,7 +8627,7 @@ void __fastcall HookAiClaims(std::uintptr_t ctx, std::uintptr_t system, int dept
 
 // ---- AI vulnerable planets by distance for empires without hyperlanes ----
 // AI::UpdateVulnerablePlanets (0x140cded20): seeds = own systems "own or adjacent" to a hostile
-// country's territory (Territory::IsOwnOrAdjacent(other + 0x3320, system, ...), 0x140bb4f40), then
+// country's territory (Territory::IsOwnOrAdjacent(other + 0x3360, system, ...), 0x140bb4f40), then
 // for each seed the walker (0x140cdf270(ai, system, visited, depth 3, out)) goes up to 3 steps
 // over hyperlanes through own systems; an own system with planets puts its planets into out and
 // stops the walk there. For a warp / wormhole AI country (user decisions): adjacent = the hostile
@@ -8095,11 +8666,11 @@ std::vector<std::uintptr_t> OwnedNearSystems(std::uintptr_t center, std::uint32_
 
 
 // ---- Country neighbours by distance (warp / wormhole) ----
-// Systems of a country: country + 0x3348 (system ids), count + 0x3354.
+// Systems of a country: country + 0x3388 (system ids), count + 0x3394.
 std::vector<game::Pos> CountrySystemPositions(std::uintptr_t country) {
     std::vector<game::Pos> out;
-    const int n = static_cast<int>(SafeReadPtr(country + 0x3354) & 0xffffffffu);
-    const std::uintptr_t ids = SafeReadPtr(country + 0x3348);
+    const int n = static_cast<int>(SafeReadPtr(country + 0x3394) & 0xffffffffu);
+    const std::uintptr_t ids = SafeReadPtr(country + 0x3388);
     for (int i = 0; i < n && i < 4096 && ids != 0; ++i) {
         game::Pos p{};
         if (game::SystemPositionById(static_cast<std::uint32_t>(SafeReadPtr(ids + static_cast<std::uintptr_t>(i) * 4) & 0xffffffffu), &p)) {
@@ -8182,7 +8753,7 @@ bool __fastcall HookOwnOrAdjacent(std::uintptr_t terr, std::uintptr_t system, st
         const std::uint32_t ai_owner = game::SystemOwnerId(game::SystemId(system));
         const std::uintptr_t ai_country = ai_owner == 0xffffffffu ? 0 : game::CountryFromId(ai_owner);
         if (ai_country != 0 && CountrySeesByDistance(ai_country)) {
-            const auto other = static_cast<std::uint32_t>(SafeReadPtr(terr - 0x3320 + 0x20) & 0xffffffffu);
+            const auto other = static_cast<std::uint32_t>(SafeReadPtr(terr - 0x3360 + 0x20) & 0xffffffffu);
             if (ai_owner == other) return true;
             return !OwnedNearSystems(system, other).empty();
         }
@@ -9259,7 +9830,7 @@ void __fastcall HookHyperlaneDraw(std::uintptr_t* self, std::uintptr_t camera, s
     if (self != nullptr && g_wayline_draw != nullptr && g_map_view_var != 0) SafeDrawWaylinesAlone(self, camera, ctx);
 }
 
-// Territory::Borders(terr = A + 0x3320, B): B owns a system that is A's own or adjacent to A; the
+// Territory::Borders(terr = A + 0x3360, B): B owns a system that is A's own or adjacent to A; the
 // daily neighbour update sets the neighbour bit of the A-B relation from Borders(A, B) || Borders(B, A).
 // While it runs, Territory::IsOwnOrAdjacent uses the unified rule (SafeOwnOrAdjacentUnified: our FTL
 // links only within NEIGHBOR_DISTANCE); the vanilla loop and its recursion over A's subjects stay.
@@ -9275,7 +9846,7 @@ bool __fastcall HookBorders(std::uintptr_t terr, std::uintptr_t b) {
 }
 
 // Relations::UpdateNeighbours(relmgr, force, x): the daily update recomputes a country's neighbour
-// bits only if its system count changed or it is marked dirty (+0x38e0). After a game is loaded
+// bits only if its system count changed or it is marked dirty (+0x3920). After a game is loaded
 // (galaxy changed) every country is recomputed once with force, so the distance rule applies to
 // saves made before it (and to countries whose territory does not change).
 using UpdateNeighboursFn = std::uintptr_t(__fastcall*)(std::uintptr_t relmgr, char force, std::uintptr_t x);
@@ -9406,12 +9977,12 @@ std::uintptr_t __fastcall HookUpdateNeighbours(std::uintptr_t relmgr, char force
 
 // Countries whose neighbours a station bypass can change: its owner and the owners of the systems
 // within NEIGHBOR_DISTANCE of its system (our links count only that far). They are marked as changed
-// (country + 0x38e0, the flag the game sets when a system changes hands): the daily update recomputes
+// (country + 0x3920, the flag the game sets when a system changes hands): the daily update recomputes
 // their neighbour bits at once, and once more the next day (g_nbc_pending). Game thread (bypass
 // registration, ship destruction, fleet arrival / departure).
 void SafeMarkCountryChanged(std::uintptr_t country) {
     __try {
-        *reinterpret_cast<volatile std::uint8_t*>(country + 0x38e0) = 1;
+        *reinterpret_cast<volatile std::uint8_t*>(country + 0x3920) = 1;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
 }
@@ -10474,6 +11045,23 @@ bool Install(bool dry_run) {
         const sig::Match mf = sig::Find(
             "40 53 48 83 EC 50 33 C0 89 44 24 20 48 89 44 24 28 48 C7 44 24 48 0F 00 00 00 48 C7 44 24 40 0F 00 00 00");
         if (mf.count == 1) g_report_malformed = reinterpret_cast<ReportMalformedFn>(mf.address);
+        // jump trigger blocks (ftl_overhaul_jump_from / _to): the game's trigger parser / AND container / scope objects
+        {
+            const sig::Match pt = sig::Find("48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 60 49 8B F0 48 8B DA 48 8B F9 83 BA 8C 00 00 00 00");
+            const sig::Match ac = sig::Find("40 53 48 83 EC 20 48 8B D9 E8 ?? ?? ?? ?? 48 8D 05 ?? ?? ?? ?? 48 89 43 78");
+            const sig::Match sc = sig::Find("40 53 48 83 EC 20 48 8B D9 48 8D 05 ?? ?? ?? ?? 33 C9 33 D2");
+            const sig::Match sd = sig::Find("40 53 48 83 EC 20 48 8B D9 48 83 C1 70 E8 ?? ?? ?? ?? 48 8B 4B 60");
+            FTL_LOG("jump triggers: parse %d (rva 0x%llx), and-trigger ctor %d, scope ctor %d, scope dtor %d", pt.count,
+                    static_cast<unsigned long long>(pt.address ? pt.address - base : 0), ac.count, sc.count, sd.count);
+            if (pt.count == 1 && ac.count == 1 && sc.count == 1 && sd.count == 1) {
+                g_parse_trigger = reinterpret_cast<ParseTriggerFn>(pt.address);
+                g_and_trigger_ctor = reinterpret_cast<ObjCtorFn>(ac.address);
+                g_scope_ctor = reinterpret_cast<ObjCtorFn>(sc.address);
+                g_scope_dtor = reinterpret_cast<ObjCtorFn>(sd.address);
+            } else {
+                FTL_LOG("jump triggers: not available on this build (the blocks are reported as unknown keys)");
+            }
+        }
         if (cp.count == 1 && CreateHook("ComponentTemplate::ParseKey", cp.address, reinterpret_cast<void*>(&HookComponentParseKey),
                                         reinterpret_cast<void**>(&g_orig_component_parse))) {
             const MH_STATUS st = MH_EnableHook(reinterpret_cast<LPVOID>(cp.address));
@@ -10693,7 +11281,7 @@ bool Install(bool dry_run) {
         }
         // country neighbours by distance
         {
-            const sig::Match bm = sig::Find("48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 20 48 8B 9A 48 33 00 00");
+            const sig::Match bm = sig::Find("48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 20 48 8B 9A 88 33 00 00");  // country + 0x3388 (4.6.2)
             if (bm.count == 1 && CreateHook("Territory::Borders", bm.address, reinterpret_cast<void*>(&HookBorders),
                                             reinterpret_cast<void**>(&g_orig_borders))) {
                 MH_QueueEnableHook(reinterpret_cast<LPVOID>(bm.address));
@@ -10712,7 +11300,7 @@ bool Install(bool dry_run) {
             FTL_LOG("sig %-26s matches=%d rva=0x%llx", "Component::IsAvailable", cm.count,
                     static_cast<unsigned long long>(cm.address ? cm.address - sig::ModuleBase() : 0));
             if (cm.count == 1) g_comp_available = reinterpret_cast<CompAvailableFn>(cm.address);
-            const sig::Match um = sig::Find("48 83 EC 38 48 8B 41 10 44 0F B6 88 E0 38 00 00");
+            const sig::Match um = sig::Find("48 83 EC 38 48 8B 41 10 44 0F B6 88 20 39 00 00");  // country + 0x3920 (4.6.2)
             if (um.count == 1 && CreateHook("Relations::UpdateNeighbours", um.address, reinterpret_cast<void*>(&HookUpdateNeighbours),
                                             reinterpret_cast<void**>(&g_orig_update_neighbours))) {
                 MH_QueueEnableHook(reinterpret_cast<LPVOID>(um.address));
@@ -10893,8 +11481,8 @@ bool Install(bool dry_run) {
     {
         const auto all = sig::FindAll(
             "48 89 5C 24 10 48 89 74 24 18 48 89 7C 24 20 55 41 56 41 57 48 8D 6C 24 C1 48 81 EC B0 00 00 00 49 8B F1 "
-            "4D 8B F0 48 8B FA 4C 8B D1 83 B9 44 39 00 00 00 75 15 48 C7 02 60 79 FE FF B9 FF FF 00 00 66 89 4A 08 "
-            "E9 7C 02 00 00 48 8D 99 ?? 39 00 00 4C 8D B9 ?? ?? 00 00 45 8B 40 08 41 8B 49 08",
+            "4D 8B F0 48 8B FA 4C 8B D1 83 B9 84 39 00 00 00 75 15 48 C7 02 60 79 FE FF B9 FF FF 00 00 66 89 4A 08 "
+            "E9 7C 02 00 00 48 8D 99 ?? 39 00 00 4C 8D B9 ?? ?? 00 00 45 8B 40 08 41 8B 49 08",  // country + 0x3984 (4.6.2)
             8);
         FTL_LOG("sig %-26s matches=%zu", "Country::PathCache", all.size());
         if (all.size() == 4) {
@@ -10966,7 +11554,73 @@ bool Install(bool dry_run) {
                 MH_QueueEnableHook(reinterpret_cast<LPVOID>(gj));
                 MH_QueueEnableHook(reinterpret_cast<LPVOID>(pd));
             }
+            // AI Jump order around inhibitors: AI::TryJumpDrive and its GetJumps call
+            const sig::Match aj = sig::Find(
+                "44 88 44 24 18 48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 F8 48 81 EC 08 01 00 00 "
+                "48 8B FA 48 8B D9 48 8D 4A 18 48 8B 01 FF 50 20");
+            std::uintptr_t call = 0;
+            if (aj.count == 1) {
+                const auto* f = reinterpret_cast<const unsigned char*>(aj.address);
+                for (int i = 0x40; i < 0x540 && call == 0; ++i) {
+                    if (f[i] == 0xE8 && CallTarget(aj.address + i) == gj) call = aj.address + i;
+                }
+            }
+            FTL_LOG("sig %-26s matches=%d, GetJumps call %s", "AI::TryJumpDrive", aj.count, call ? "found" : "NOT FOUND");
+            if (ok && call != 0 && CreateHook("AI::TryJumpDrive", aj.address, reinterpret_cast<void*>(&HookAiJump),
+                                              reinterpret_cast<void**>(&g_orig_ai_jump))) {
+                g_ai_jump_ret = call + 5;
+                MH_QueueEnableHook(reinterpret_cast<LPVOID>(aj.address));
+            }
         }
+    }
+    // Mixed FTL fleets: daily split, create_ship, fleet manager design list (4.6.2 signatures).
+    {
+        const sig::Match du = sig::Find("48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 B8 18 2B 00 00");
+        const sig::Match mc = sig::Find("48 89 5C 24 10 48 89 74 24 18 48 89 4C 24 08 57 48 83 EC 20 49 8B F9 4D 8B 48 08");
+        const sig::Match cs = sig::Find("48 89 54 24 10 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 C8 F5 FF FF");
+        const sig::Match ff = sig::Find(
+            "4C 89 4C 24 20 4C 89 44 24 18 48 89 54 24 10 48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 81 EC A8 00 00 00 "
+            "48 8D 6C 24 20 0F 29 75 70 4D 8B E8 49 63 58 34");
+        const sig::Match fa = sig::Find(
+            "48 89 5C 24 10 55 56 57 41 54 41 55 41 56 41 57 48 81 EC 60 05 00 00 4D 8B E8 4C 8B F2 4C 8B 21");
+        const sig::Match av = sig::Find(
+            "40 56 41 54 41 55 48 83 EC 40 4C 8B 05 ?? ?? ?? ?? 4C 8B E2 4C 8B E9 4D 85 C0 74 2B 8B 91 60 05 00 00");
+        FTL_LOG("mixed fleets: daily %d, move-ships ctor %d, create_ship %d, fleet manager fill %d / append %d / add-design %d",
+                du.count, mc.count, cs.count, ff.count, fa.count, av.count);
+        if (du.count == 1 && mc.count == 1 && game::FleetTableVar() != 0 &&
+            CreateHook("GameState::DailyUpdate", du.address, reinterpret_cast<void*>(&HookDailyUpdate),
+                       reinterpret_cast<void**>(&g_orig_daily_update))) {
+            g_move_ships_ctor = reinterpret_cast<MoveShipsCtorFn>(mc.address);
+            MH_QueueEnableHook(reinterpret_cast<LPVOID>(du.address));
+        }
+        if (cs.count == 1 && CreateHook("Effect::create_ship", cs.address, reinterpret_cast<void*>(&HookCreateShip),
+                                        reinterpret_cast<void**>(&g_orig_create_ship))) {
+            MH_QueueEnableHook(reinterpret_cast<LPVOID>(cs.address));
+        }
+        // design table: AppendAvailableDesigns + 0x46 "4C 8B 05 disp32"; template table: AddDesign IsValid + 0xa4 "48 8B 15 disp32"
+        if (fa.count == 1 && ff.count == 1) {
+            const auto* f = reinterpret_cast<const unsigned char*>(fa.address);
+            if (f[0x46] == 0x4C && f[0x47] == 0x8B && f[0x48] == 0x05) g_design_table_var = sig::RipTarget(fa.address + 0x49, fa.address + 0x4d);
+            if (g_design_table_var != 0 &&
+                CreateHook("FleetManager::Fill", ff.address, reinterpret_cast<void*>(&HookFmFill), reinterpret_cast<void**>(&g_orig_fm_fill)) &&
+                CreateHook("FleetManager::AppendDesigns", fa.address, reinterpret_cast<void*>(&HookFmAppend),
+                           reinterpret_cast<void**>(&g_orig_fm_append))) {
+                MH_QueueEnableHook(reinterpret_cast<LPVOID>(ff.address));
+                MH_QueueEnableHook(reinterpret_cast<LPVOID>(fa.address));
+            }
+        }
+        if (av.count == 1) {
+            const auto* f = reinterpret_cast<const unsigned char*>(av.address);
+            if (f[0xa4] == 0x48 && f[0xa5] == 0x8B && f[0xa6] == 0x15) g_template_table_var = sig::RipTarget(av.address + 0xa7, av.address + 0xab);
+            if (g_template_table_var != 0 && CreateHook("AddDesignToFleetTemplate::IsValid", av.address,
+                                                        reinterpret_cast<void*>(&HookAddDesignValid),
+                                                        reinterpret_cast<void**>(&g_orig_add_design_valid))) {
+                MH_QueueEnableHook(reinterpret_cast<LPVOID>(av.address));
+            }
+        }
+        FTL_LOG("mixed fleets: split %s, fleet manager filter %s (design table %s, template table %s)",
+                g_move_ships_ctor ? "on" : "OFF", g_orig_fm_append ? "on" : "OFF", g_design_table_var ? "ok" : "NOT FOUND",
+                g_template_table_var ? "ok" : "NOT FOUND");
     }
     // Outpost influence cost by distance for empires without hyperlanes.
     {
@@ -11351,7 +12005,7 @@ bool Install(bool dry_run) {
     // No ship class icon for fleets of ship sizes with ftl_class_icon = no.
     {
         const sig::Match rk = sig::Find(
-            "48 89 5C 24 08 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 30 FF FF FF 48 81 EC D0 01 00 00 48 8B DA 48 8B F1 41 81 F8 17 3B 00 00");
+            "48 89 5C 24 08 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 30 FF FF FF 48 81 EC D0 01 00 00 48 8B DA 48 8B F1 41 81 F8 ?? ?? 00 00");  // token id (4.6.2: 0x3b18)
         const auto* f = reinterpret_cast<const unsigned char*>(rk.address);
         // +0x15a5: 48 8D 8A 78 02 00 00 (LEA RCX,[RDX+0x278] = lexer), +0x15b3: E8 (CALL ParseBool)
         if (rk.count == 1 && f[0x15a5] == 0x48 && f[0x15a6] == 0x8D && f[0x15a7] == 0x8A && f[0x15a8] == 0x78 &&
@@ -11619,6 +12273,9 @@ void LogStats() {
     FTL_LOG("stats: script fields ftl_overhaul_* read %lld; inhibitor list rebuilds %lld; localisation values served %lld; path cache entries recomputed (stamp) %lld; exits closed by inhibitors (trapped fleets) %lld; route bypass pairs fixed %lld",
             g_script_fields.load(), g_inh_rebuilds.load(), g_loc_hits.load(), g_cache_stale.load(), g_trap_exits_removed.load(),
             g_pairs_fixed.load());
+    FTL_LOG("stats: jump trigger blocks %d, evaluations %lld, exits refused %lld; AI Jump orders allowed around inhibitors %lld",
+            g_jt_count.load(), g_jt_evals.load(), g_jt_refused.load(), g_ai_jump_forced.load());
+    FTL_LOG("stats: mixed FTL fleets split %lld", g_fleets_split.load());
     FTL_LOG("stats: neighbours by distance %lld, neighbor_to_system by FTL rules %lld, neighbour updates forced after load %lld",
             g_neighbor_by_distance.load(), g_nts_calls.load(), g_un_forced.load());
     FTL_LOG("stats: searches with FTL rules %lld, vanilla %lld, bypass exits removed %lld, warp flight ticks %lld",

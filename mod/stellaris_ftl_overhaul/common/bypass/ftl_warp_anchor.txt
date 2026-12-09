@@ -19,7 +19,7 @@ ftl_warp_anchor = {
 	remember_instances = no
 	connection_type = warp
 	# StellarisFTL DLL: jumps through this bypass are caught by FTL inhibitors / arrivals are pulled by FTL magnets
-	ftl_overhaul_users = "warp wormhole"	# hyper / warp / wormhole; no key = every fleet
+	ftl_overhaul_users = "warp wormhole jump"	# hyper / warp / wormhole / jump; no key = every fleet
 	ftl_overhaul_inhibitable = reach	# no / line / reach
 	ftl_overhaul_magnetic = yes
 	animation_time = 1

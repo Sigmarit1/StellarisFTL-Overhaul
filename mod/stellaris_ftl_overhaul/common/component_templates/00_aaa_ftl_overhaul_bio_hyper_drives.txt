@@ -141,7 +141,7 @@ utility_component_template = {
 	}
 	prerequisites = { "tech_hyper_drive_3" }
 	component_set = "ftl_components"
-	upgrades_to = "BIO_JUMP_DRIVE_1"
+	# Stellaris FTL Overhaul: no upgrade to BIO_JUMP_DRIVE_1 (a jump drive is another FTL type: a fleet would mix types)
 }
 
 ### Jump drives

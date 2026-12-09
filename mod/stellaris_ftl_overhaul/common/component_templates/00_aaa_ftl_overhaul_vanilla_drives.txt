@@ -3,8 +3,9 @@
 # error.log is the vanilla one dropped), hence the 00_aaa_ name. The local variables (@cost*, @power*) of the vanilla
 # file are repeated (they are local to a file). Changes are marked "Stellaris FTL Overhaul":
 #  - SUBSPACE_DRIVE (eager explorers' start drive): a very slow warp drive for every FTL type;
-#  - HYPER_DRIVE_1..3, BIO_DRIVE_1..3: not available to warp / wormhole empires (country flags ftl_type_warp /
-#    ftl_type_wormhole); hyperdrives stay tied to their technologies.
+#  - HYPER_DRIVE_1..3, BIO_DRIVE_1..3: tied to their technologies only (any empire with them: its own type or
+#    FTL reverse engineering); the AI of warp / wormhole empires keeps its own type (ai_weight x0.01); BIO_DRIVE
+#    (space fauna, no technology of its own) needs tech_hyper_drive_1 in warp / wormhole empires.
 
 @cost1 = 5
 @cost2 = 10
@@ -207,7 +208,7 @@ utility_component_template = {
 	}
 	prerequisites = { "tech_hyper_drive_3" }
 	component_set = "ftl_components"
-	upgrades_to = "JUMP_DRIVE_1"
+	# Stellaris FTL Overhaul: no upgrade to JUMP_DRIVE_1 (a jump drive is another FTL type: a fleet would mix types)
 }
 
 utility_component_template = {
@@ -242,9 +243,14 @@ utility_component_template = {
 	component_set = "ftl_components_bio"
 	upgrades_to = "BIO_DRIVE_2"
 
-	# Stellaris FTL Overhaul
+	# Stellaris FTL Overhaul: no technology of its own - warp / wormhole empires need tech_hyper_drive_1 (reverse engineering)
 	potential = {
-		from = { NOR = { has_country_flag = ftl_type_warp has_country_flag = ftl_type_wormhole } }
+		from = {
+			OR = {
+				NOR = { has_country_flag = ftl_type_warp has_country_flag = ftl_type_wormhole }
+				has_technology = tech_hyper_drive_1
+			}
+		}
 	}
 }
 
@@ -315,5 +321,5 @@ utility_component_template = {
 
 	prerequisites = { "tech_hyper_drive_3" "tech_hyper_drive_bio_integration" }
 	component_set = "ftl_components_bio"
-	upgrades_to = "BIO_DRIVE_4"
+	# Stellaris FTL Overhaul: no upgrade to BIO_DRIVE_4 (a jump drive is another FTL type: a fleet would mix types)
 }

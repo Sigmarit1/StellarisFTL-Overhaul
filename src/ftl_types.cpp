@@ -22,6 +22,8 @@ struct ScriptDrive {
     bool has_type = false;
     Ftl type = Ftl::kHyper;
     bool generator = false;      // ftl_overhaul_type = wormhole_generator
+    bool jump = false;           // ftl_overhaul_type = jump: a jump drive (warp movement, fixed windup, instant)
+    bool speed_set = false;      // ftl_overhaul_speed given (jump drive: flies through space instead of instant)
     std::int64_t range = -1;     // fixed point, -1 = not set
     std::int64_t speed = kFixedOne, windup = kFixedOne, winddown = kFixedOne;  // multipliers, fixed point
     std::int64_t inhibitor_radius = -1;  // ftl_overhaul_inhibitor_radius (fixed point), -1 = not set
@@ -44,6 +46,8 @@ std::unordered_map<std::uintptr_t, ScriptBypass> g_script_bypass;  // bypass typ
 struct Drive {
     Ftl type = Ftl::kHyper;
     bool generator = false;
+    bool jump = false;
+    bool jump_flies = false;  // jump drive with ftl_overhaul_speed: flight through space
     std::int64_t range = 0;  // fixed point
     std::int64_t speed = kFixedOne, windup = kFixedOne, winddown = kFixedOne;
 };
@@ -141,6 +145,8 @@ std::uint8_t DriveIndex(std::uintptr_t tmpl) {
         const ScriptDrive& f = sc->second;
         d.type = f.type;
         d.generator = f.generator;
+        d.jump = f.jump;
+        d.jump_flies = f.jump && f.speed_set;
         d.range = f.range >= 0 ? f.range : (f.type == Ftl::kWarp ? 50 * kFixedOne : 0);
         d.speed = f.speed;
         d.windup = f.windup;
@@ -211,6 +217,7 @@ ShipFtlInfo ShipFtl(std::uintptr_t ship) {
             if (drive.generator) continue;  // a wormhole generator is no drive (stations)
             info.type = drive.type;
             info.drive = d;
+            info.jump = drive.jump;
             if (info.type == Ftl::kWarp) {
                 const std::int64_t base = drive.range;
                 info.warp_range = ApplyMult(base + Mod(ship, kRangeAdd) * kFixedOne / kFixedOne, Mod(ship, kRangeMult));
@@ -221,9 +228,19 @@ ShipFtlInfo ShipFtl(std::uintptr_t ship) {
                                            drive.speed / kFixedOne;
                 info.warp_speed = ApplyMult(speed, Mod(ship, kSpeedMult));
                 if (info.warp_speed < 1) info.warp_speed = 1;
-                info.windup_k = ApplyMult(ModDefineFixed(ModDefine::kWarpWindupPerUnit) * drive.windup / kFixedOne, Mod(ship, kWindupMult));
-                info.winddown_k =
-                    ApplyMult(ModDefineFixed(ModDefine::kWarpWinddownPerUnit) * drive.winddown / kFixedOne, Mod(ship, kWinddownMult));
+                if (drive.jump) {
+                    // jump drive: windup / winddown are whole ticks per jump (fixed point), JUMP_DRIVE_MOVE_* x the
+                    // drive's ftl_overhaul_windup / _winddown x (1 + ship_warp_windup / winddown_mult); without
+                    // ftl_overhaul_speed the transit is instant (a speed so high that the flight costs nothing)
+                    info.jump_flies = drive.jump_flies;
+                    if (!drive.jump_flies) info.warp_speed = kInstantSpeed;
+                    info.windup_k = ApplyMult(ModDefineFixed(ModDefine::kJumpWindup) * drive.windup / kFixedOne, Mod(ship, kWindupMult));
+                    info.winddown_k = ApplyMult(ModDefineFixed(ModDefine::kJumpWinddown) * drive.winddown / kFixedOne, Mod(ship, kWinddownMult));
+                } else {
+                    info.windup_k = ApplyMult(ModDefineFixed(ModDefine::kWarpWindupPerUnit) * drive.windup / kFixedOne, Mod(ship, kWindupMult));
+                    info.winddown_k =
+                        ApplyMult(ModDefineFixed(ModDefine::kWarpWinddownPerUnit) * drive.winddown / kFixedOne, Mod(ship, kWinddownMult));
+                }
                 info.range_class = WarpRangeClass(drive.range);
             }
             return info;
@@ -246,6 +263,37 @@ Ftl ShipFtlType(std::uintptr_t ship) {
     return Ftl::kHyper;
 }
 
+bool TemplatesFtl(const std::uintptr_t* templates, int n, Ftl* type, bool* jump) {
+    for (int i = 0; i < n; ++i) {
+        if (templates[i] == 0) continue;
+        const std::uint8_t d = DriveIndex(templates[i]);
+        if (d != 0) {
+            const Drive drive = DriveAt(d);
+            if (drive.generator) continue;
+            *type = drive.type;
+            *jump = drive.jump;
+            return true;
+        }
+    }
+    *type = Ftl::kHyper;
+    *jump = false;
+    return false;
+}
+
+bool ShipIsJump(std::uintptr_t ship) {
+    std::uintptr_t templates[32];
+    const int n = game::RequiredTemplates(ship, templates, 32);
+    for (int i = 0; i < n; ++i) {
+        if (templates[i] == 0) continue;
+        const std::uint8_t d = DriveIndex(templates[i]);
+        if (d != 0) {
+            const Drive drive = DriveAt(d);
+            if (!drive.generator) return drive.jump;
+        }
+    }
+    return false;
+}
+
 FleetFtlInfo FleetFtl(std::uintptr_t fleet) {
     FleetFtlInfo info;
     const auto ids = game::FleetShipIds(fleet);
@@ -257,6 +305,8 @@ FleetFtlInfo FleetFtl(std::uintptr_t fleet) {
         if (first) {
             info.ok = true;
             info.type = s.type;
+            info.jump = s.jump;
+            info.jump_flies = s.jump_flies;
             info.warp_range = s.warp_range;
             // Path cache key: warp = 1 + drive index; wormhole = 7 (own key, station based).
             info.cache_class = s.type == Ftl::kWarp ? s.range_class : (s.type == Ftl::kWormhole ? 7 : 0);
@@ -271,6 +321,7 @@ FleetFtlInfo FleetFtl(std::uintptr_t fleet) {
                 info.cache_class = s.range_class;
             }
             if (s.warp_speed < info.warp_speed) info.warp_speed = s.warp_speed;  // slowest ship
+            if (s.jump_flies) info.jump_flies = true;  // one flying jump ship: the fleet flies (at its speed)
             if (s.windup_k > info.windup_k) info.windup_k = s.windup_k;
             if (s.winddown_k > info.winddown_k) info.winddown_k = s.winddown_k;
         }
@@ -358,12 +409,14 @@ const ModDefineRule kModDefines[static_cast<int>(ModDefine::kCount)] = {
     {"INHIBITOR_RADIUS", 35},
     {"FTL_MAGNET_DISTANCE", 50},  // read from the vanilla namespace NGameplay
     {"NEIGHBOR_DISTANCE", 30},
+    {"JUMP_DRIVE_MOVE_WINDUP", 150},
+    {"JUMP_DRIVE_MOVE_WINDDOWN", 50},
 };
 std::atomic<std::int64_t> g_mod_defines[static_cast<int>(ModDefine::kCount)] = {
     {100 * kFixedOne}, {130 * kFixedOne}, {65 * kFixedOne},  {35 * kFixedOne},
     {1 * kFixedOne},   {8 * kFixedOne},   {200 * kFixedOne}, {130000},
     {130000},          {1 * kFixedOne},   {35 * kFixedOne},  {50 * kFixedOne},
-    {30 * kFixedOne},
+    {30 * kFixedOne},  {150 * kFixedOne}, {50 * kFixedOne},
 };
 }  // namespace
 
@@ -408,18 +461,20 @@ FieldResult SetComponentField(std::uintptr_t tmpl, const char* key, const char* 
     std::int64_t v = 0;
     if (std::strcmp(k, "type") == 0) {
         if (value != nullptr && std::strcmp(value, "warp") == 0) {
-            f.has_type = true, f.type = Ftl::kWarp, f.generator = false;
+            f.has_type = true, f.type = Ftl::kWarp, f.generator = false, f.jump = false;
+        } else if (value != nullptr && std::strcmp(value, "jump") == 0) {
+            f.has_type = true, f.type = Ftl::kWarp, f.generator = false, f.jump = true;
         } else if (value != nullptr && std::strcmp(value, "wormhole") == 0) {
-            f.has_type = true, f.type = Ftl::kWormhole, f.generator = false;
+            f.has_type = true, f.type = Ftl::kWormhole, f.generator = false, f.jump = false;
         } else if (value != nullptr && std::strcmp(value, "wormhole_generator") == 0) {
-            f.has_type = true, f.type = Ftl::kWormhole, f.generator = true;
+            f.has_type = true, f.type = Ftl::kWormhole, f.generator = true, f.jump = false;
         } else {
             r = FieldResult::kBadValue;
         }
     } else if (std::strcmp(k, "range") == 0) {
         if (ParseFixed(value, &v) && v > 0) f.range = v; else r = FieldResult::kBadValue;
     } else if (std::strcmp(k, "speed") == 0) {
-        if (ParseFixed(value, &v) && v > 0) f.speed = v; else r = FieldResult::kBadValue;
+        if (ParseFixed(value, &v) && v > 0) f.speed = v, f.speed_set = true; else r = FieldResult::kBadValue;
     } else if (std::strcmp(k, "windup") == 0) {
         if (ParseFixed(value, &v)) f.windup = v; else r = FieldResult::kBadValue;
     } else if (std::strcmp(k, "winddown") == 0) {
@@ -433,7 +488,7 @@ FieldResult SetComponentField(std::uintptr_t tmpl, const char* key, const char* 
     return r;
 }
 
-// "hyper warp wormhole" (words separated by spaces, commas or '_') -> UsersBit mask; -1 = bad value
+// "hyper warp wormhole jump" (words separated by spaces, commas or '_') -> UsersBit mask; -1 = bad value
 static int ParseUsers(const char* value) {
     if (value == nullptr) return -1;
     int mask = 0;
@@ -447,6 +502,7 @@ static int ParseUsers(const char* value) {
         if (len == 5 && std::strncmp(s, "hyper", 5) == 0) mask |= UsersBit(Ftl::kHyper);
         else if (len == 4 && std::strncmp(s, "warp", 4) == 0) mask |= UsersBit(Ftl::kWarp);
         else if (len == 8 && std::strncmp(s, "wormhole", 8) == 0) mask |= UsersBit(Ftl::kWormhole);
+        else if (len == 4 && std::strncmp(s, "jump", 4) == 0) mask |= kUsersJump;
         else return -1;
     }
     return mask > 0 ? mask : -1;
@@ -563,6 +619,7 @@ std::vector<ScriptComponentInfo> ScriptComponents() {
         c.has_type = kv.second.has_type;
         c.type = kv.second.type;
         c.generator = kv.second.generator;
+        c.jump = kv.second.jump;
         c.range = kv.second.range;
         c.speed = kv.second.speed;
         c.windup = kv.second.windup;

@@ -120,6 +120,12 @@ std::uintptr_t ExeTlsBlock();
 // Country table variable (from Megastructure::GetOwner) and ModifierList::Get.
 void SetWormholeData(std::uintptr_t country_table_var, std::uintptr_t modifier_get);
 std::uintptr_t FleetTableVar();
+// Design stages / object tables (fleet split, fleet manager).
+int DesignRequiredTemplates(std::uintptr_t design, int stage_index, std::uintptr_t* out, int max);
+std::uintptr_t DesignOfRef(std::uintptr_t ref);
+std::uintptr_t ObjectFromTable(std::uintptr_t table_var, std::uint32_t id, std::uintptr_t id_offset);
+std::uint32_t TableSlots(std::uintptr_t table_var);
+std::uintptr_t TableSlot(std::uintptr_t table_var, std::uint32_t index);
 // Size of a fleet for the wormhole capacity (1.9: sum of the ships' fleet slot sizes).
 std::int64_t FleetWormholeSize(std::uintptr_t fleet);
 // Owner country id of a star system; 0xffffffff if none / unknown.

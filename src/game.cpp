@@ -229,6 +229,63 @@ std::vector<std::string> RequiredComponentKeys(std::uintptr_t ship) {
     return keys;
 }
 
+// Required component templates of a design's stage (stage index out of range: the first stage).
+std::uintptr_t SafeDesignStageOf(std::uintptr_t design, int index) {
+    __try {
+        if (design == 0) return 0;
+        const auto stages = Read<std::uintptr_t>(design + kDesignStages);
+        const int count = Read<int>(design + kDesignStageCount);
+        if (stages == 0 || count <= 0) return 0;
+        if (index < 0 || index >= count) index = 0;
+        return stages + static_cast<std::uintptr_t>(index) * kStageSize;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
+int DesignRequiredTemplates(std::uintptr_t design, int stage_index, std::uintptr_t* out, int max) {
+    const std::uintptr_t stage = SafeDesignStageOf(design, stage_index);
+    if (stage == 0) return 0;
+    const int n = SafeRequiredTemplates(stage, out, max);
+    return n > 0 ? n : 0;
+}
+
+// Design of a DesignRef / design holder (vt + 0x10), 0 if none.
+std::uintptr_t SafeDesignOfRef(std::uintptr_t ref) {
+    __try {
+        if (ref == 0) return 0;
+        const auto vtbl = Read<std::uintptr_t>(ref);
+        return reinterpret_cast<GetDesignFn>(Read<std::uintptr_t>(vtbl + 0x10))(ref);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
+std::uintptr_t DesignOfRef(std::uintptr_t ref) { return SafeDesignOfRef(ref); }
+
+std::uintptr_t ObjectFromTable(std::uintptr_t table_var, std::uint32_t id, std::uintptr_t id_offset) {
+    return table_var ? SafeObjectFromId(table_var, id, id_offset) : 0;
+}
+
+// Object at slot `index` of a game object table (0 if empty); count via TableSlots.
+std::uintptr_t SafeTableSlot(std::uintptr_t table_var, std::uint32_t index) {
+    __try {
+        const auto table = Read<std::uintptr_t>(table_var);
+        if (table == 0 || index >= Read<std::uint32_t>(table + kTableCount)) return 0;
+        return Read<std::uintptr_t>(Read<std::uintptr_t>(table + kTableEntries) + index * 0x10 + kEntryObject);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
+std::uint32_t TableSlots(std::uintptr_t table_var) {
+    if (table_var == 0) return 0;
+    const std::uintptr_t table = SafeReadPtr(table_var);
+    return table ? static_cast<std::uint32_t>(SafeReadPtr(table + kTableCount) & 0xffffffffu) : 0;
+}
+
+std::uintptr_t TableSlot(std::uintptr_t table_var, std::uint32_t index) { return table_var ? SafeTableSlot(table_var, index) : 0; }
+
 int RequiredTemplates(std::uintptr_t ship, std::uintptr_t* out, int max) {
     if (ship == 0) return 0;
     const std::uintptr_t stage = SafeDesignStage(ship);
@@ -477,7 +534,7 @@ std::uintptr_t ExeTlsBlock() {
 // 4.6.1 (the author's research notes): fleet + 0x44c owner country id;
 // the spatial resolver returns megastructure + 0x38 for type 6 (id at mega + 0x08, owner
 // country id at mega + 0x1d0); country table: id at country + 0x20, modifiers (total) at
-// country + 0x3630, read with ModifierList::Get(list, &out, index).
+// country + 0x3670 (4.6.2; 4.6.1: 0x3630), read with ModifierList::Get(list, &out, index).
 namespace {
 constexpr std::uintptr_t kFleetOwner = 0x44c;
 constexpr std::uint32_t kSpatialMegastructure = 6;
@@ -485,7 +542,7 @@ constexpr std::uintptr_t kResolvedMegaOffset = 0x38;
 constexpr std::uintptr_t kMegaId = 0x08;
 constexpr std::uintptr_t kMegaOwner = 0x1d0;
 constexpr std::uintptr_t kCountryId = 0x20;
-constexpr std::uintptr_t kCountryModifiers = 0x3630;
+constexpr std::uintptr_t kCountryModifiers = 0x3670;
 std::uintptr_t g_country_table_var = 0;
 using ModifierGetFn = std::int64_t*(__fastcall*)(std::uintptr_t list, std::int64_t* out, int index);
 ModifierGetFn g_modifier_get = nullptr;

@@ -31,7 +31,12 @@ struct ShipFtlInfo {
     std::int64_t windup_k = 0;    // windup ticks per map unit
     std::int64_t winddown_k = 0;  // winddown ticks per map unit
     std::uint8_t range_class = 0; // warp: path cache class of the drive's range (1..6)
+    bool jump = false;            // jump drive (ftl_overhaul_type = jump): type kWarp, windup / winddown per jump
+                                  // (windup_k / winddown_k are then whole ticks, fixed point), the vanilla Jump order too
+    bool jump_flies = false;      // jump drive with ftl_overhaul_speed: flies through space (else instant transit)
 };
+// warp_speed of an instant (non-flying) jump drive: the flight term of the path cost is ~0
+constexpr std::int64_t kInstantSpeed = 1000000000000000LL;
 
 // Ship FTL type from the keys of its required components (the FTL drive); for warp
 // ships also range/speed/windup/winddown from the drive and the ship_warp_*
@@ -39,10 +44,17 @@ struct ShipFtlInfo {
 ShipFtlInfo ShipFtl(std::uintptr_t ship);
 // Type only (no modifier reads).
 Ftl ShipFtlType(std::uintptr_t ship);
+// Jump drive (a kWarp subtype) — ships with and without it do not mix.
+bool ShipIsJump(std::uintptr_t ship);
+// FTL type of a list of required component templates (a ship's or a design stage's); false = no FTL drive of the mod
+// (then kHyper, as a vanilla hyperdrive).
+bool TemplatesFtl(const std::uintptr_t* templates, int n, Ftl* type, bool* jump);
 
 struct FleetFtlInfo {
     bool ok = false;              // fleet has at least one readable ship
     Ftl type = Ftl::kHyper;       // type of the first ship (mixing is forbidden)
+    bool jump = false;            // jump drive fleet (kWarp subtype)
+    bool jump_flies = false;      // a jump ship of the fleet flies through space (ftl_overhaul_speed)
     std::int64_t warp_range = 0;  // smallest warp range among the fleet's warp ships
     std::uint8_t cache_class = 0; // 0 hyper; warp: 1 + index of the drive giving warp_range
     std::int64_t warp_speed = 0;  // slowest warp ship
@@ -98,6 +110,8 @@ enum class ModDefine : int {
     kInhibitorRadius,          // INHIBITOR_RADIUS: warp / wormhole jumps this close to a hostile inhibitor are caught
     kMagnetDistance,           // vanilla NGameplay.FTL_MAGNET_DISTANCE: pulled fleets come out this far from the magnet
     kNeighborDistance,         // NEIGHBOR_DISTANCE: one jump of a warp / wormhole country (anchor hop), neighbour link radius
+    kJumpWindup,               // JUMP_DRIVE_MOVE_WINDUP: windup of a jump drive's normal move, micro updates (1.9: 150)
+    kJumpWinddown,             // JUMP_DRIVE_MOVE_WINDDOWN: winddown of a jump drive's normal move, micro updates (1.9: 50)
     kCount
 };
 const char* ModDefineKey(ModDefine d);
@@ -122,13 +136,16 @@ bool BypassScriptWindup(std::uintptr_t type);        // ftl_overhaul_windup = sc
 // radius), 2 = reach (also yes: like line, only inhibitors within the jump's reach)
 int BypassInhibitable(std::uintptr_t type);
 bool BypassMagnetic(std::uintptr_t type);            // ftl_overhaul_magnetic = yes
-// ftl_overhaul_users = "hyper warp wormhole": which fleets may use the bypass type (a bit per Ftl,
-// UsersBit); 0 = no key: every fleet (the class rules still apply, e.g. ranges, station owner).
+// ftl_overhaul_users = "hyper warp wormhole jump": which fleets may use the bypass type (a bit per Ftl,
+// UsersBit; jump drive fleets - a kWarp subtype - have their own bit kUsersJump, not the warp one); 0 = no key:
+// every fleet (the class rules still apply, e.g. ranges, station owner).
 inline std::uint8_t UsersBit(Ftl f) { return static_cast<std::uint8_t>(1u << static_cast<unsigned>(f)); }
+constexpr std::uint8_t kUsersJump = 1u << 3;
+inline std::uint8_t UsersBitOf(Ftl f, bool jump) { return jump ? kUsersJump : UsersBit(f); }
 std::uint8_t BypassUsers(std::uintptr_t type);
-inline bool BypassUsableBy(std::uintptr_t type, Ftl f) {
+inline bool BypassUsableBy(std::uintptr_t type, Ftl f, bool jump = false) {
     const std::uint8_t m = BypassUsers(type);
-    return m == 0 || (m & UsersBit(f)) != 0;
+    return m == 0 || (m & UsersBitOf(f, jump)) != 0;
 }
 bool WarpFlies(std::uintptr_t type);                 // our warp class and ftl_overhaul_flight
 // Snapshot of the components with ftl_overhaul_* fields (template pointer + values, fixed point; -1 =
@@ -138,6 +155,7 @@ struct ScriptComponentInfo {
     bool has_type = false;
     Ftl type = Ftl::kHyper;
     bool generator = false;
+    bool jump = false;
     std::int64_t range = -1, speed = -1, windup = -1, winddown = -1, inhibitor_radius = -1;
 };
 std::vector<ScriptComponentInfo> ScriptComponents();

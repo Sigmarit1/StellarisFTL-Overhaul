@@ -2,8 +2,9 @@
 # All values in galaxy map units (the units of the script trigger `distance`).
 NFTLOverhaul = {
 	# The longest warp jump at all: warp anchors are linked up to this distance, and no warp drive
-	# range (with all modifiers) goes beyond it. Larger = more links = slower path searches.
-	WARP_MAX_JUMP_RANGE = 100
+	# range (with all modifiers) goes beyond it - jump drive moves (ftl_overhaul_range) included.
+	# Larger = more links = slower path searches.
+	WARP_MAX_JUMP_RANGE = 150
 
 	# One "jump" of a warp / wormhole empire (it has no hyperlanes): its country paths (outpost / claim
 	# cost, sectors, AI expansion / threats / claims, border range, script distance, closest_system) walk
@@ -29,6 +30,11 @@ NFTLOverhaul = {
 	WARP_SPEED_PERCENT = 35			# warp flight speed, % of the hyperdrive speed
 	WARP_WINDUP_PER_UNIT = 1		# windup, micro updates per map unit of the jump
 	WARP_WINDDOWN_PER_UNIT = 8		# winddown, micro updates per map unit of the jump
+
+	# Jump drives (ftl_overhaul_type = jump): windup / winddown of their normal moves, micro updates (10 per
+	# day; 1.9: 15 / 5 days); the transit is instant. The vanilla Jump order keeps the vanilla JUMP_DRIVE_* values.
+	JUMP_DRIVE_MOVE_WINDUP = 150
+	JUMP_DRIVE_MOVE_WINDDOWN = 50
 
 	# FTL inhibitors and magnets
 	INHIBITOR_RADIUS = 35			# catch radius of inhibitors without ftl_overhaul_inhibitor_radius (planets, buildings)
