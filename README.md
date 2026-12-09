@@ -56,36 +56,78 @@ The mod has two parts, and both are required:
 
 ## Installation
 
-1. Copy `version.dll` next to `stellaris.exe` (Steam: right click on Stellaris → Manage → Browse
-   local files).
-2. Copy the folder `stellaris_ftl_overhaul` into `Documents\Paradox Interactive\Stellaris\mod\`.
-3. Next to that folder create the file `stellaris_ftl_overhaul.mod` with the content of
-   `descriptor.mod` and one more line with the full path to the folder (forward slashes):
+The mod has two parts and **both** are needed:
+1. **The script mod** `stellaris_ftl_overhaul` — technologies, components, buildings, texts.
+2. **`version.dll`** — the code that changes the game's rules (path finding, jumps, inhibitors). Without it the mod
+   does not work.
+
+The DLL works only with its own game version: v0.4 — with **Stellaris 4.6.2** (Windows, 64-bit). On any other version
+the DLL changes nothing and the game runs as without it — wait for a new version of the mod.
+
+### Option 1. The mod from the Steam Workshop
+1. Subscribe to the mod on the [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3850378017).
+2. Open the [releases page](https://github.com/Sigmarit1/StellarisFTL-Overhaul/releases) and download the archive of the
+   latest version, `StellarisFTL-Overhaul-vX.Y-4.6.2.zip` (its game version must match yours).
+3. Unpack it into a temporary folder — only `version.dll` is needed from it.
+4. In Steam: right click on Stellaris → Manage → Browse local files. The folder with `stellaris.exe` opens.
+5. Copy `version.dll` there.
+6. Start the launcher, enable the mod in your playset and start a **new** game.
+
+### Option 2. Without the Steam Workshop
+1. Download the release archive from the [releases page](https://github.com/Sigmarit1/StellarisFTL-Overhaul/releases)
+   and unpack it. Inside: `version.dll`, the folder `stellaris_ftl_overhaul`, the file `stellaris_ftl_overhaul.mod`,
+   `INSTALL.txt`.
+2. Copy the folder `stellaris_ftl_overhaul` and the file `stellaris_ftl_overhaul.mod` into
+   `Documents\Paradox Interactive\Stellaris\mod\` (if your Documents folder was moved, e.g. to OneDrive, look for
+   `Paradox Interactive` there).
+3. Open `stellaris_ftl_overhaul.mod` in a text editor and in the line `path=` replace `<YOU>` so that it is the full path
+   to the mod folder, with forward slashes:
    ```
-   path="C:/Users/<you>/Documents/Paradox Interactive/Stellaris/mod/stellaris_ftl_overhaul"
+   path="C:/Users/Ivan/Documents/Paradox Interactive/Stellaris/mod/stellaris_ftl_overhaul"
    ```
-4. Enable the mod in the launcher's playset.
+4. Copy `version.dll` next to `stellaris.exe` (Steam → Manage → Browse local files).
+5. Enable the mod in the launcher and start a new game.
 
-**Removal:** delete `version.dll` from the game folder and disable the mod.
+### Option 3. Build the DLL yourself
+You need: Windows 10/11 64-bit; Visual Studio 2022 with "Desktop development with C++" (MSVC v143, Windows SDK);
+CMake 3.20 or newer (included in Visual Studio); Git.
 
-The DLL only works with the game build it was made for: it checks the SHA-256 of `stellaris.exe`
-and installs nothing on an unknown build (the game then runs as without the DLL). Its log is
-`stellaris_ftl.log` in the game folder. In multiplayer every player needs the same DLL and mod.
+1. Get the sources with MinHook:
+   ```
+   git clone --recursive https://github.com/Sigmarit1/StellarisFTL-Overhaul.git
+   cd StellarisFTL-Overhaul
+   ```
+   (cloned without `--recursive`: `git submodule update --init`)
+2. Build:
+   ```
+   cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+   cmake --build build --config Release
+   ```
+   Result: `build\Release\version.dll`. The C++ runtime is linked statically (no VC++ Redistributable needed).
+3. Copy `version.dll` into the game folder as in option 1.
+4. The script mod: from the Steam Workshop (option 1) or the repository folder `mod/stellaris_ftl_overhaul` — copy it to
+   `Documents\Paradox Interactive\Stellaris\mod\` and create `stellaris_ftl_overhaul.mod` next to it with the content of
+   `descriptor.mod` plus the `path="…"` line, as in option 2.
 
-Optional: `stellaris_ftl.ini` in the mod folder sets the default FTL mode of a new game.
-
-## Building the DLL
-
-Visual Studio 2022 (MSVC x64) and CMake ≥ 3.20:
-
+### Check that it works
+After the game starts, `stellaris_ftl.log` appears in the game folder. Near its beginning:
 ```
-git submodule update --init
-cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-cmake --build build --config Release
+exe SHA-256 ok: Stellaris 4.6.2
+FTL hooks (...) enabled: MH_OK
 ```
+If it says `exe SHA-256 ... is not a known build: hooks NOT installed`, the game version is not the one the DLL was made
+for — get the version of the mod for your game version.
 
-Result: `build/Release/version.dll`. The C++ runtime is linked statically (no VC++ redistributable
-needed).
+### Removal
+Delete `version.dll` from the game folder and disable the mod in the launcher.
+
+### Good to know
+- Multiplayer: every player needs the same DLL and mod.
+- Ironman / achievements: the mod changes the checksum.
+- Start a new game; saves made without the mod may not work correctly with it.
+- Antivirus programs sometimes react to `version.dll` (it is loaded into the game). Compare the archive's SHA-256 with
+  the one in the release description, or build the DLL yourself (option 3).
+- Optional: `stellaris_ftl.ini` in the mod folder sets the default FTL mode of a new game.
 
 ## Script reference (for modders)
 
@@ -263,27 +305,76 @@ Interactive and is used under its rules for user-made content; it is not covered
 
 ## Установка
 
-1. Положить `version.dll` рядом с `stellaris.exe` (Steam: Stellaris → Управление → Просмотреть
-   локальные файлы).
-2. Скопировать папку `stellaris_ftl_overhaul` в `Документы\Paradox Interactive\Stellaris\mod\`.
-3. Рядом с ней создать файл `stellaris_ftl_overhaul.mod` с содержимым `descriptor.mod` и ещё одной
-   строкой — полным путём к папке (прямые слэши):
+Мод состоит из двух частей, нужны **обе**:
+1. **Скриптовый мод** `stellaris_ftl_overhaul` — технологии, компоненты, здания, тексты.
+2. **`version.dll`** — код, который меняет правила игры (поиск пути, прыжки, подавители). Без него мод не работает.
+
+DLL работает только со своей версией игры: v0.4 — со **Stellaris 4.6.2** (Windows, 64 бит). На другой версии DLL
+ничего не меняет, игра идёт как без неё — нужно дождаться новой версии мода.
+
+### Вариант 1. Мод из мастерской Steam
+1. Подпишитесь на мод в [мастерской Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3850378017).
+2. Откройте [страницу релизов](https://github.com/Sigmarit1/StellarisFTL-Overhaul/releases) и скачайте архив последней
+   версии `StellarisFTL-Overhaul-vX.Y-4.6.2.zip` (версия игры в названии должна совпадать с вашей).
+3. Распакуйте его во временную папку — из архива нужен только `version.dll`.
+4. В Steam: правый клик по Stellaris → «Управление» → «Просмотреть локальные файлы». Откроется папка с `stellaris.exe`.
+5. Скопируйте туда `version.dll`.
+6. Запустите лаунчер, включите мод в наборе модов и начните **новую** партию.
+
+### Вариант 2. Без мастерской Steam
+1. Скачайте архив со [страницы релизов](https://github.com/Sigmarit1/StellarisFTL-Overhaul/releases) и распакуйте. Внутри:
+   `version.dll`, папка `stellaris_ftl_overhaul`, файл `stellaris_ftl_overhaul.mod`, `INSTALL.txt`.
+2. Скопируйте папку `stellaris_ftl_overhaul` и файл `stellaris_ftl_overhaul.mod` в
+   `Документы\Paradox Interactive\Stellaris\mod\` (если документы перенесены, например в OneDrive, ищите
+   `Paradox Interactive` там).
+3. Откройте `stellaris_ftl_overhaul.mod` блокнотом и в строке `path=` замените `<YOU>` так, чтобы получился полный путь
+   к папке мода, с прямыми слэшами:
    ```
-   path="C:/Users/<имя>/Documents/Paradox Interactive/Stellaris/mod/stellaris_ftl_overhaul"
+   path="C:/Users/Ivan/Documents/Paradox Interactive/Stellaris/mod/stellaris_ftl_overhaul"
    ```
-4. Включить мод в наборе модов лаунчера.
+4. Скопируйте `version.dll` в папку игры рядом с `stellaris.exe` (Steam → «Управление» → «Просмотреть локальные файлы»).
+5. Включите мод в лаунчере и начните новую партию.
 
-**Удаление:** удалить `version.dll` из папки игры и выключить мод.
+### Вариант 3. Собрать DLL самостоятельно
+Нужно: Windows 10/11 64 бит; Visual Studio 2022 с набором «Разработка классических приложений на C++» (MSVC v143,
+Windows SDK); CMake 3.20 или новее (входит в Visual Studio); Git.
 
-DLL работает только с той сборкой игры, для которой сделана: она проверяет SHA-256 `stellaris.exe`
-и на незнакомой сборке ничего не меняет (игра идёт как без DLL). Лог — `stellaris_ftl.log` в папке
-игры. В сетевой игре у всех игроков должны быть одинаковые DLL и мод.
+1. Скачайте исходники вместе с MinHook:
+   ```
+   git clone --recursive https://github.com/Sigmarit1/StellarisFTL-Overhaul.git
+   cd StellarisFTL-Overhaul
+   ```
+   (если клонировали без `--recursive`: `git submodule update --init`)
+2. Соберите:
+   ```
+   cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+   cmake --build build --config Release
+   ```
+   Результат — `build\Release\version.dll`. Среда выполнения C++ вшита в DLL, ставить VC++ Redistributable не нужно.
+3. Скопируйте `version.dll` в папку игры, как в варианте 1.
+4. Скриптовый мод — из мастерской (вариант 1) или из папки репозитория `mod/stellaris_ftl_overhaul`: скопируйте её в
+   `Документы\Paradox Interactive\Stellaris\mod\` и создайте рядом `stellaris_ftl_overhaul.mod` с содержимым
+   `descriptor.mod` и строкой `path="…"`, как в варианте 2.
 
-Необязательно: `stellaris_ftl.ini` в папке мода задаёт режим FTL новой игры по умолчанию.
+### Как проверить, что всё работает
+После запуска игры в её папке появится `stellaris_ftl.log`. В начале должны быть строки:
+```
+exe SHA-256 ok: Stellaris 4.6.2
+FTL hooks (...) enabled: MH_OK
+```
+Если там `exe SHA-256 ... is not a known build: hooks NOT installed` — версия игры не та, для которой собрана DLL:
+нужна версия мода под вашу версию игры.
 
-## Сборка DLL
+### Удаление
+Удалите `version.dll` из папки игры и выключите мод в лаунчере.
 
-Visual Studio 2022 (MSVC x64) и CMake ≥ 3.20 — команды выше, в разделе «Building the DLL».
+### Важно
+- Сетевая игра: у всех игроков должны быть одинаковые DLL и мод.
+- Ironman и достижения: мод меняет контрольную сумму.
+- Начинайте новую партию: сохранения без мода могут работать с ним неправильно.
+- Антивирус иногда реагирует на `version.dll` (она подгружается в игру). Сверьте SHA-256 архива с указанным в описании
+  релиза или соберите DLL сами (вариант 3).
+- Необязательно: `stellaris_ftl.ini` в папке мода задаёт режим FTL новой игры по умолчанию.
 
 ## Справочник для модостроителей
 

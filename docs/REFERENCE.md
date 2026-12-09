@@ -361,7 +361,16 @@ For **everybody**:
   other country paths ignore them);
 - an FTL magnet pulls fleets arriving through bypasses with `ftl_overhaul_magnetic = yes` (and, as in
   vanilla, by hyperlane);
-- no fleets with mixed FTL types;
+- no fleets with mixed FTL types (the FTL type of a jump drive ship differs from a warp one): ship transfer and fleet
+  merging are refused; a fleet that became mixed anyway (events, old saves) is split every day — the ships of another
+  type than the first ship go to a new fleet; `create_ship` may add a ship of another type (split the next day); the
+  Fleet Manager lists only designs of the template's FTL type (its first design) and refuses others;
+- jump drive fleets: normal moves as warp within the drive's `ftl_overhaul_range` (anchors; windup / winddown per jump,
+  instant unless `ftl_overhaul_speed`), caught by inhibitors; the vanilla Jump order (range `JUMP_DRIVE_RANGE` ×
+  (1 + `ship_ftl_jumpdrive_range_mult`), cooldown and malus) is not caught; the map circle shows the Jump order range;
+- AI: when the normal route of an AI fleet with jump drives would be caught by a hostile inhibitor (or the fleet is
+  trapped in an inhibitor's system), the AI may use the Jump order even for a target closer than `MIN_DISTANCE_TO_JUMP`
+  (bravery and range stay vanilla);
 - a jump through a warp anchor leaves the system and comes out of the target system on the outer edge, on the side of
   the other system (wormhole stations: at the station); a jump caught by an inhibitor starts where the fleet is and comes out on
   the side it started from; an FTL magnet pulls the arrival next to itself;
