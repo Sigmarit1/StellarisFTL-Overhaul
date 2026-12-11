@@ -2,7 +2,7 @@
 # All values in galaxy map units (the units of the script trigger `distance`).
 NFTLOverhaul = {
 	# The longest warp jump at all: warp anchors are linked up to this distance, and no warp drive
-	# range (with all modifiers) goes beyond it - jump drive moves (ftl_overhaul_range) included.
+	# range (with all modifiers) goes beyond it - jump drive moves (ship_jump_range_add) included.
 	# Larger = more links = slower path searches.
 	WARP_MAX_JUMP_RANGE = 150
 
@@ -13,7 +13,7 @@ NFTLOverhaul = {
 	# distance. Larger = fewer jumps, more neighbours, slower path searches. Read at game start.
 	NEIGHBOR_DISTANCE = 30
 
-	# Wormholes: each station reaches as far as its wormhole generator component (ftl_overhaul_range)
+	# Wormholes: each station reaches as far as its wormhole generator component (ship_wormhole_range_add)
 	# x (1 + country_wormhole_range_mult), at most WORMHOLE_MAX_RANGE (also the station link radius).
 	WORMHOLE_MAX_RANGE = 130
 	WORMHOLE_BASE_RANGE = 65		# a station without a generator component
@@ -23,10 +23,10 @@ NFTLOverhaul = {
 	WORMHOLE_BASE_CAPACITY = 200
 	WORMHOLE_FOREIGN_CAPACITY_MULT = 1.3
 	WORMHOLE_OPEN_RATE = 1.3
-	WORMHOLE_STATION_QUEUE = 1		# 1 = one wormhole per station at a time (the next fleet waits), 0 = no queue
+	WORMHOLE_STATION_QUEUE = 1		# wormholes a station opens at once (+ its ship modifier ship_wormhole_queue_add; the next fleet waits), 0 = no queue
 
-	# Warp base values (1.9); the ftl_overhaul_speed / _windup / _winddown fields of the drives and the
-	# ship_warp_* modifiers multiply them.
+	# Warp base values (1.9); the ship_warp_* modifiers (the drives' own and
+	# other sources) multiply them.
 	WARP_SPEED_PERCENT = 35			# warp flight speed, % of the hyperdrive speed
 	WARP_WINDUP_PER_UNIT = 1		# windup, micro updates per map unit of the jump
 	WARP_WINDDOWN_PER_UNIT = 8		# winddown, micro updates per map unit of the jump

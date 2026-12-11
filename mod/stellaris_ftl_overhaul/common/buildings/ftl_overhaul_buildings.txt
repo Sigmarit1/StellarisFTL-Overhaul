@@ -1,0 +1,41 @@
+# Stellaris FTL Overhaul: planetary FTL inhibitor (tech_ftl_inhibitor). Planets inhibit FTL only with this building
+# (the vanilla fortress / battlements / carapace / citadel uplink lost their planetary_ftl_inhibitor:
+# zz_ftl_overhaul_buildings.txt). Catch radius for warp / wormhole jumps: the define INHIBITOR_RADIUS.
+building_ftl_inhibitor = {
+	base_buildtime = @b2_time
+	planet_limit = 1
+	position_priority = 100
+	can_be_ruined = no
+	category = army
+	icon = building_fortress
+	planetary_ftl_inhibitor = yes
+
+	building_sets = {
+		government
+		fortress
+	}
+
+	potential = {
+		exists = owner
+		owner = {
+			is_wilderness_empire = no
+		}
+	}
+
+	prerequisites = {
+		"tech_ftl_inhibitor"
+	}
+
+	resources = {
+		category = planet_buildings
+		cost = {
+			minerals = @b2_minerals
+		}
+		upkeep = {
+			energy = 2
+		}
+	}
+
+	# AI: frontier planets, most of all in systems with a fortress, least in shipyard systems
+	additional_ai_weight = value:ftl_ai_planet_inhibitor_weight
+}

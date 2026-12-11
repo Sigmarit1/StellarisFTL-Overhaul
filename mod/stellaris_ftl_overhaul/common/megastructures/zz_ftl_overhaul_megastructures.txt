@@ -4,6 +4,8 @@
 #    warp / wormhole countries, own waystations within the country's range (ftl_waystation_within_reach);
 #  - deep_space_citadel_0 (19_deep_space_citadel.txt): the AI weight of border systems also by distance
 #    (ftl_borders_by_distance).
+#  - hyper_relay (14_hyper_relay.txt, 4.6.2): AI weight x0.05 for warp / wormhole empires without a hyperspace
+#    ally (federation, defensive pact) or subject (ftl_has_hyperspace_partner), x0.8 with one.
 
 waystation_megastructure = {
 	entity = ""
@@ -617,6 +619,347 @@ deep_space_citadel_0 = {
 	on_build_complete = {
 		fromfrom = {
 			remove_megastructure = this
+		}
+	}
+}
+
+hyper_relay = {
+	entity = "hyper_relay_entity"
+	construction_entity = "hyper_relay_entity"
+	portrait = "GFX_megastructure_hyper_relay_background"
+	place_entity_on_planet_plane = no
+	build_outside_gravity_well = yes
+	show_galactic_map_icon = no
+	show_in_outliner = no
+	build_time = 360
+	resources = {
+		category = megastructures_hyper_relay
+		cost = {
+			trigger = {
+				NOT = {
+					has_country_flag = flash_forge_hyper_relay_activated
+				}
+			}
+			rare_crystals = 100
+			influence = 25
+		}
+		cost = {
+			trigger = {
+				NOT = {
+					has_country_flag = flash_forge_hyper_relay_activated
+				}
+				country_uses_bio_ships = no
+			}
+			alloys = 500
+		}
+		cost = {
+			trigger = {
+				NOT = {
+					has_country_flag = flash_forge_hyper_relay_activated
+				}
+				country_uses_bio_ships = yes
+			}
+			alloys = 500
+			mult = 0.5
+		}
+		cost = {
+			trigger = {
+				NOT = {
+					has_country_flag = flash_forge_hyper_relay_activated
+				}
+				country_uses_bio_ships = yes
+			}
+			food = 500
+			mult = @halved_alloy_to_food_cost_ratio
+		}
+
+		upkeep = {
+			energy = 2
+		}
+	}
+
+	construction_blocks_and_blocked_by = self_type
+	build_megastructure_no_cost_localization_key = "FLASH_FORGE_MEGASTRUCTURE"
+	custom_tooltip_requirements = "MEGASTRUCTURE_TOOLTIP_REQUIREMENTS_OUTSIDE_GRAVITY_WELL"
+
+	station_modifier = {
+		ideological_push_mult = 0.2
+	}
+
+	triggered_station_modifier = {
+		potential = {
+			has_force_of_will_dlc = yes
+			owner = { has_edict = relay_network_movement }
+		}
+		ideological_push_mult = @relay_network_movement_hyper_relay_ideological_push_mult
+	}
+
+	dismantle_cost = {
+		category = megastructures_hyper_relay
+		cost = {
+			energy = 500
+		}
+	}
+
+	dismantle_time = 360
+
+	dismantle_potential = {
+		always = yes
+	}
+
+	dismantle_possible = {
+		can_dismantle_megastructure = {
+			TECH = tech_hyper_relays
+		}
+	}
+
+	on_dismantle_complete = {
+		from = {
+			add_resource = {
+				alloys = 500
+				rare_crystals = 100
+				mult = modifier:megastructure_dismantle_refund_mult
+			}
+		}
+	}
+
+	potential = {
+		has_technology = tech_hyper_relays
+	}
+
+	possible = {
+		if = {
+			limit = {
+				from = {
+					is_nomadic = no
+				}
+			}
+			hidden_trigger = {
+				exists = starbase
+			}
+			custom_tooltip = {
+				fail_text = "requires_inside_border_or_subject"
+				OR = {
+					is_inside_border = from
+					AND = {
+						owner? = {
+							is_subject = yes
+							overlord = {
+								is_same_value = from
+							}
+						}
+					}
+					AND = {
+						from = {
+							has_menace_perk = menp_defender_galcom_2
+						}
+						solar_system.owner? = {
+							OR = {
+								has_defensive_pact = from
+								is_in_federation_with = from
+								from = {
+									has_subject = prev
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+		else = {
+			custom_tooltip = {
+				fail_text = requires_tier_2_waystation_on_wayline_or_subject
+				OR = {
+					any_starbase_in_system = {
+						is_waystation_starbase = yes
+						owner? = {
+							is_same_value = from
+						}
+						any_starbase_in_network = {
+							has_starbase_size >= starbase_waystation_2
+							owner? = {
+								is_same_value = from
+							}
+						}
+					}
+					AND = {
+						exists = starbase
+						owner? = {
+							is_subject = yes
+							overlord = {
+								is_same_value = from
+							}
+						}
+					}
+					AND = {
+						from = {
+							has_menace_perk = menp_defender_galcom_2
+						}
+						solar_system.owner? = {
+							OR = {
+								has_defensive_pact = from
+								is_in_federation_with = from
+								from = {
+									has_subject = prev
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+		custom_tooltip = {
+			fail_text = "requires_surveyed_system" # or is in my subject's territory
+			OR = {
+				NOT = {
+					any_system_planet = {
+						is_surveyed = {
+							who = prev.from
+							status = no
+						}
+					}
+				}
+				any_starbase_in_system = {
+					is_waystation_starbase = yes
+					owner? = {
+						is_same_value = from
+					}
+				}
+				AND = {
+					exists = starbase
+					owner? = {
+						is_subject = yes
+						overlord = {
+							is_same_value = from
+						}
+					}
+				}
+				AND = {
+					exists = starbase
+					from = {
+						has_menace_perk = menp_defender_galcom_2
+					}
+					solar_system.owner? = {
+						OR = {
+							has_defensive_pact = from
+							is_in_federation_with = from
+							from = {
+								has_subject = prev
+							}
+						}
+					}
+				}
+			}
+		}
+		custom_tooltip = {
+			fail_text = "requires_no_existing_hyper_relay"
+			has_any_hyper_relay = no
+		}
+		custom_tooltip = {
+			fail_text = "requires_technology_hyper_relays"
+			from = {
+				has_technology = tech_hyper_relays
+			}
+		}
+		custom_tooltip = {
+			fail_text = "requires_hyperlane"
+			count_neighbor_system = {
+				count > 0
+			}
+		}
+	}
+
+	context_menu_potential = {
+		has_any_hyper_relay = no
+	}
+
+	placement_rules = {			# those would be ignored since the hyper relay is being "free-placed" between the inner and outer radius of the system
+	}
+
+	# root = system
+	# from = country
+	ai_weight = {
+		factor = 5
+
+		modifier = {
+			factor = 0
+			from = {
+				is_nomadic = yes
+			}
+			NOT = {
+				any_fleet_in_system = {
+					OR = {
+						is_ship_size = starbase_waystation_2
+						is_ship_size = starbase_waystation_3
+					}
+					owner? = {
+						is_same_value = from
+					}
+				}
+			}
+		}
+
+		modifier = {
+			factor = 3
+			is_capital_system = yes
+		}
+
+		modifier = {
+			factor = 1.5
+			any_neighbor_system = {
+				has_hyper_relay = yes
+			}
+		}
+
+		modifier = {
+			factor = 1.5
+			count_system_planet_colony = {
+				count > 0
+			}
+		}
+		# Stellaris FTL Overhaul: warp / wormhole fleets cannot use hyper relays; build them rarely, unless
+		# a hyperspace ally (federation, defensive pact) or subject can use them
+		modifier = {
+			factor = 0.05
+			from = {
+				ftl_waystations_by_distance = yes
+				ftl_has_hyperspace_partner = no
+			}
+		}
+		modifier = {
+			factor = 0.8
+			from = {
+				ftl_waystations_by_distance = yes
+				ftl_has_hyperspace_partner = yes
+			}
+		}
+	}
+
+	bypass_type = relay_bypass
+	on_build_queued = {
+		fromfrom = {
+			fleet_event = {
+				id = astral_planes.1010
+			}
+		}
+	}
+	on_build_unqueued = {
+		fromfrom = {
+			fleet_event = {
+				id = astral_planes.1015
+			}
+		}
+	}
+	on_build_complete = {
+		fromfromfrom = {
+			fleet_event = {
+				id = astral_planes.1020
+			}
+		}
+		from = {
+			country_event = {
+				id = tutorial.2131
+			}
 		}
 	}
 }

@@ -65,12 +65,21 @@ bool ParseFixed(const char* text, std::int64_t* out) {
 
 // Our script-defined ship modifiers (common/scripted_modifiers); indices resolved
 // lazily once the game has loaded its scripts.
-enum WarpMod { kRangeAdd, kRangeMult, kSpeedMult, kWindupMult, kWinddownMult, kWarpModCount };
+// The drives' and generators' own values are these modifiers too (ship_modifier of the component: the game shows
+// them in the tooltip); the components have no numeric ftl_overhaul_* fields (user decision 2026-12-10).
+enum WarpMod {
+    kRangeAdd, kRangeMult, kSpeedMult, kWindupMult, kWinddownMult,
+    kJumpRangeAdd, kJumpRangeMult, kJumpWindupMult, kJumpWinddownMult,
+    kWormholeRangeAdd, kJumpFlightSpeed, kWormholeQueueAdd,
+    kWarpModCount
+};
 const char* const kWarpModNames[kWarpModCount] = {
     "ship_warp_range_add", "ship_warp_range_mult", "ship_warp_speed_mult", "ship_warp_windup_mult",
     "ship_warp_winddown_mult",
+    "ship_jump_range_add", "ship_jump_range_mult", "ship_jump_windup_mult", "ship_jump_winddown_mult",
+    "ship_wormhole_range_add", "ship_jump_flight_speed", "ship_wormhole_queue_add",
 };
-std::atomic<int> g_warp_mod_index[kWarpModCount] = {-2, -2, -2, -2, -2};  // -2 = not resolved yet
+std::atomic<int> g_warp_mod_index[kWarpModCount] = {-2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2};  // -2 = not resolved yet
 std::atomic<int> g_warp_mod_retry{0};
 
 int WarpModIndex(WarpMod m) {
@@ -146,11 +155,7 @@ std::uint8_t DriveIndex(std::uintptr_t tmpl) {
         d.type = f.type;
         d.generator = f.generator;
         d.jump = f.jump;
-        d.jump_flies = f.jump && f.speed_set;
-        d.range = f.range >= 0 ? f.range : (f.type == Ftl::kWarp ? 50 * kFixedOne : 0);
-        d.speed = f.speed;
-        d.windup = f.windup;
-        d.winddown = f.winddown;
+        // the numbers are ship modifiers (ship_warp_* / ship_jump_* / ship_wormhole_range_add): no base here
         ours = true;
     }
     ReleaseSRWLockShared(&g_script_lock);
@@ -161,25 +166,15 @@ std::uint8_t DriveIndex(std::uintptr_t tmpl) {
     return value;
 }
 
-// Path cache class of a warp drive range: rank among the distinct warp ranges of all known drives
-// (script drives are read at start, so the ranks are stable during a game), 1..6.
+// Path cache class of a warp / jump range (the ship's real range: drive modifiers + other sources), 1..6.
 std::uint8_t WarpRangeClass(std::int64_t range) {
-    std::vector<std::int64_t> ranges;
-    AcquireSRWLockShared(&g_script_lock);
-    for (const auto& kv : g_script_comp) {
-        if (kv.second.has_type && kv.second.type == Ftl::kWarp && !kv.second.generator) {
-            ranges.push_back(kv.second.range >= 0 ? kv.second.range : 50 * kFixedOne);
-        }
-    }
-    ReleaseSRWLockShared(&g_script_lock);
-    std::sort(ranges.begin(), ranges.end());
-    ranges.erase(std::unique(ranges.begin(), ranges.end()), ranges.end());
+    static const std::int64_t kBounds[] = {50, 70, 90, 100, 150};
     std::uint8_t cls = 1;
-    for (std::int64_t r : ranges) {
-        if (r >= range) break;
+    for (std::int64_t b : kBounds) {
+        if (range <= b * kFixedOne) break;
         ++cls;
     }
-    return cls > 6 ? 6 : cls;
+    return cls;
 }
 
 }  // namespace
@@ -220,28 +215,29 @@ ShipFtlInfo ShipFtl(std::uintptr_t ship) {
             info.jump = drive.jump;
             if (info.type == Ftl::kWarp) {
                 const std::int64_t base = drive.range;
-                info.warp_range = ApplyMult(base + Mod(ship, kRangeAdd) * kFixedOne / kFixedOne, Mod(ship, kRangeMult));
+                info.warp_range = drive.jump ? ApplyMult(base + Mod(ship, kJumpRangeAdd), Mod(ship, kJumpRangeMult))
+                                             : ApplyMult(base + Mod(ship, kRangeAdd), Mod(ship, kRangeMult));
                 if (info.warp_range < kFixedOne) info.warp_range = kFixedOne;
                 const std::int64_t cap = MaxWarpRange();  // define WARP_MAX_JUMP_RANGE
                 if (info.warp_range > cap) info.warp_range = cap;
-                const std::int64_t speed = game::HyperdriveSpeed() * ModDefineFixed(ModDefine::kWarpSpeedPercent) / (100 * kFixedOne) *
-                                           drive.speed / kFixedOne;
+                const std::int64_t speed = game::HyperdriveSpeed() * ModDefineFixed(ModDefine::kWarpSpeedPercent) / (100 * kFixedOne);
                 info.warp_speed = ApplyMult(speed, Mod(ship, kSpeedMult));
                 if (info.warp_speed < 1) info.warp_speed = 1;
                 if (drive.jump) {
-                    // jump drive: windup / winddown are whole ticks per jump (fixed point), JUMP_DRIVE_MOVE_* x the
-                    // drive's ftl_overhaul_windup / _winddown x (1 + ship_warp_windup / winddown_mult); without
-                    // ftl_overhaul_speed the transit is instant (a speed so high that the flight costs nothing)
-                    info.jump_flies = drive.jump_flies;
-                    if (!drive.jump_flies) info.warp_speed = kInstantSpeed;
-                    info.windup_k = ApplyMult(ModDefineFixed(ModDefine::kJumpWindup) * drive.windup / kFixedOne, Mod(ship, kWindupMult));
-                    info.winddown_k = ApplyMult(ModDefineFixed(ModDefine::kJumpWinddown) * drive.winddown / kFixedOne, Mod(ship, kWinddownMult));
+                    // jump drive: windup / winddown are whole ticks per jump (fixed point), JUMP_DRIVE_MOVE_* x
+                    // (1 + ship_jump_windup / winddown_mult); the transit is instant (a speed so high that the flight
+                    // costs nothing) unless ship_jump_flight_speed > 0: then the ship flies at the warp speed x that
+                    const std::int64_t flight = Mod(ship, kJumpFlightSpeed);
+                    info.jump_flies = flight > 0;
+                    info.warp_speed = flight > 0 ? speed * flight / kFixedOne : kInstantSpeed;
+                    info.windup_k = ApplyMult(ModDefineFixed(ModDefine::kJumpWindup) * drive.windup / kFixedOne, Mod(ship, kJumpWindupMult));
+                    info.winddown_k = ApplyMult(ModDefineFixed(ModDefine::kJumpWinddown) * drive.winddown / kFixedOne, Mod(ship, kJumpWinddownMult));
                 } else {
                     info.windup_k = ApplyMult(ModDefineFixed(ModDefine::kWarpWindupPerUnit) * drive.windup / kFixedOne, Mod(ship, kWindupMult));
                     info.winddown_k =
                         ApplyMult(ModDefineFixed(ModDefine::kWarpWinddownPerUnit) * drive.winddown / kFixedOne, Mod(ship, kWinddownMult));
                 }
-                info.range_class = WarpRangeClass(drive.range);
+                info.range_class = WarpRangeClass(info.warp_range);
             }
             return info;
         }
@@ -471,14 +467,6 @@ FieldResult SetComponentField(std::uintptr_t tmpl, const char* key, const char* 
         } else {
             r = FieldResult::kBadValue;
         }
-    } else if (std::strcmp(k, "range") == 0) {
-        if (ParseFixed(value, &v) && v > 0) f.range = v; else r = FieldResult::kBadValue;
-    } else if (std::strcmp(k, "speed") == 0) {
-        if (ParseFixed(value, &v) && v > 0) f.speed = v, f.speed_set = true; else r = FieldResult::kBadValue;
-    } else if (std::strcmp(k, "windup") == 0) {
-        if (ParseFixed(value, &v)) f.windup = v; else r = FieldResult::kBadValue;
-    } else if (std::strcmp(k, "winddown") == 0) {
-        if (ParseFixed(value, &v)) f.winddown = v; else r = FieldResult::kBadValue;
     } else if (std::strcmp(k, "inhibitor_radius") == 0) {
         if (ParseFixed(value, &v) && v > 0) f.inhibitor_radius = v; else r = FieldResult::kBadValue;
     } else {
@@ -575,7 +563,18 @@ std::uint8_t BypassUsers(std::uintptr_t type) {
 }
 bool WarpFlies(std::uintptr_t type) { return IsWarpFlight(ClassifyBypassType(type)) && BypassFlight(type); }
 
-std::int64_t ShipWormholeGeneratorRange(std::uintptr_t ship) {
+// Base range of the ship's wormhole generator: -1 without one. The ship modifier ship_wormhole_range_add (the
+// generator's ship_modifier); while it is still 0 (the game applies a station's component modifiers a while after
+// a load: *pending = true; the station ranges are computed again every second until then) WORMHOLE_BASE_RANGE.
+// Extra wormholes a station opens at once: the station's ship modifier ship_wormhole_queue_add (whole number, >= 0).
+int ShipWormholeQueueAdd(std::uintptr_t ship) {
+    const std::int64_t v = Mod(ship, kWormholeQueueAdd);
+    if (v <= 0) return 0;
+    const std::int64_t n = (v + kFixedOne / 2) / kFixedOne;
+    return n > 1000 ? 1000 : static_cast<int>(n);
+}
+
+std::int64_t ShipWormholeGeneratorRange(std::uintptr_t ship, bool* pending) {
     std::uintptr_t templates[32];
     const int n = game::RequiredTemplates(ship, templates, 32);
     std::int64_t best = -1;
@@ -586,7 +585,13 @@ std::int64_t ShipWormholeGeneratorRange(std::uintptr_t ship) {
         const Drive drive = DriveAt(d);
         if (drive.generator && drive.range > best) best = drive.range;
     }
-    return best;
+    if (best < 0) return -1;
+    // the game applies a station's component modifiers some time after a load (seen: 0 for the first ~40 s)
+    const std::int64_t mod = Mod(ship, kWormholeRangeAdd);
+    if (mod <= 0 && pending != nullptr) *pending = true;
+    std::int64_t r = mod > 0 ? mod : best;
+    if (r <= 0) r = ModDefineFixed(ModDefine::kWormholeBaseRange);
+    return r;
 }
 
 }  // namespace ftl::types

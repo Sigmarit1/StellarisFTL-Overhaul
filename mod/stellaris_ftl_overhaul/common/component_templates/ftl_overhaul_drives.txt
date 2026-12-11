@@ -51,10 +51,12 @@ utility_component_template = {
 	# (game_start.1 gives the option). Vanilla: ftl = no, jumpdrive = yes, jump range -50 %, cooldown -25 %.
 	ftl = yes
 	ftl_overhaul_type = warp
-	ftl_overhaul_range = 80
-	ftl_overhaul_speed = 0.2
-	ftl_overhaul_windup = 2.0
-	ftl_overhaul_winddown = 0.5
+	ship_modifier = {
+		ship_warp_range_add = 80	# Stellaris FTL Overhaul (StellarisFTL DLL)
+		ship_warp_speed_mult = -0.8	# Stellaris FTL Overhaul (StellarisFTL DLL)
+		ship_warp_windup_mult = 1	# Stellaris FTL Overhaul (StellarisFTL DLL)
+		ship_warp_winddown_mult = -0.5	# Stellaris FTL Overhaul (StellarisFTL DLL)
+	}
 	prerequisites = { "tech_subspace_drive" }
 	ai_weight = {
 		weight = 1
@@ -101,10 +103,12 @@ utility_component_template = {
 	# (game_start.1 gives the option). Vanilla: ftl = no, jumpdrive = yes, jump range -50 %, cooldown -25 %.
 	ftl = yes
 	ftl_overhaul_type = warp
-	ftl_overhaul_range = 80
-	ftl_overhaul_speed = 0.2
-	ftl_overhaul_windup = 2.0
-	ftl_overhaul_winddown = 0.5
+	ship_modifier = {
+		ship_warp_range_add = 80	# Stellaris FTL Overhaul (StellarisFTL DLL)
+		ship_warp_speed_mult = -0.8	# Stellaris FTL Overhaul (StellarisFTL DLL)
+		ship_warp_windup_mult = 1	# Stellaris FTL Overhaul (StellarisFTL DLL)
+		ship_warp_winddown_mult = -0.5	# Stellaris FTL Overhaul (StellarisFTL DLL)
+	}
 	prerequisites = { "tech_subspace_drive" }
 	ai_weight = {
 		weight = 1
@@ -130,14 +134,11 @@ utility_component_template = {
 		}
 	}
 	ftl = yes
-	# Stellaris FTL Overhaul (read by the DLL): a warp drive, its jump range, flight speed and
-	# windup / winddown multipliers (ship_warp_* modifiers of other sources apply on top)
+	# Stellaris FTL Overhaul (read by the DLL): a warp drive; its jump range, flight speed and windup / winddown
+	# are ship_warp_* modifiers (ship_modifier: shown in the tooltip; other sources add to them)
 	ftl_overhaul_type = warp
-	ftl_overhaul_range = 50
-	ftl_overhaul_speed = 1.0
-	ftl_overhaul_windup = 1.0
-	ftl_overhaul_winddown = 1.0
 	ship_modifier = {
+		ship_warp_range_add = 50	# Stellaris FTL Overhaul (StellarisFTL DLL)
 		ship_disengage_opportunities_add = 1
 	}
 	ai_weight = {
@@ -176,14 +177,14 @@ utility_component_template = {
 		}
 	}
 	ftl = yes
-	# Stellaris FTL Overhaul (read by the DLL): a warp drive, its jump range, flight speed and
-	# windup / winddown multipliers (ship_warp_* modifiers of other sources apply on top)
+	# Stellaris FTL Overhaul (read by the DLL): a warp drive; its jump range, flight speed and windup / winddown
+	# are ship_warp_* modifiers (ship_modifier: shown in the tooltip; other sources add to them)
 	ftl_overhaul_type = warp
-	ftl_overhaul_range = 70
-	ftl_overhaul_speed = 1.5
-	ftl_overhaul_windup = 0.75
-	ftl_overhaul_winddown = 0.75
 	ship_modifier = {
+		ship_warp_range_add = 70	# Stellaris FTL Overhaul (StellarisFTL DLL)
+		ship_warp_speed_mult = 0.5	# Stellaris FTL Overhaul (StellarisFTL DLL)
+		ship_warp_windup_mult = -0.25	# Stellaris FTL Overhaul (StellarisFTL DLL)
+		ship_warp_winddown_mult = -0.25	# Stellaris FTL Overhaul (StellarisFTL DLL)
 		ship_disengage_opportunities_add = 1
 	}
 	ai_weight = {
@@ -222,14 +223,14 @@ utility_component_template = {
 		}
 	}
 	ftl = yes
-	# Stellaris FTL Overhaul (read by the DLL): a warp drive, its jump range, flight speed and
-	# windup / winddown multipliers (ship_warp_* modifiers of other sources apply on top)
+	# Stellaris FTL Overhaul (read by the DLL): a warp drive; its jump range, flight speed and windup / winddown
+	# are ship_warp_* modifiers (ship_modifier: shown in the tooltip; other sources add to them)
 	ftl_overhaul_type = warp
-	ftl_overhaul_range = 90
-	ftl_overhaul_speed = 2.0
-	ftl_overhaul_windup = 0.5
-	ftl_overhaul_winddown = 0.5
 	ship_modifier = {
+		ship_warp_range_add = 90	# Stellaris FTL Overhaul (StellarisFTL DLL)
+		ship_warp_speed_mult = 1	# Stellaris FTL Overhaul (StellarisFTL DLL)
+		ship_warp_windup_mult = -0.5	# Stellaris FTL Overhaul (StellarisFTL DLL)
+		ship_warp_winddown_mult = -0.5	# Stellaris FTL Overhaul (StellarisFTL DLL)
 		ship_disengage_opportunities_add = 1
 	}
 	ai_weight = {
@@ -268,14 +269,11 @@ utility_component_template = {
 		}
 	}
 	ftl = yes
-	# Stellaris FTL Overhaul (read by the DLL): a warp drive, its jump range, flight speed and
-	# windup / winddown multipliers (ship_warp_* modifiers of other sources apply on top)
+	# Stellaris FTL Overhaul (read by the DLL): a warp drive; its jump range, flight speed and windup / winddown
+	# are ship_warp_* modifiers (ship_modifier: shown in the tooltip; other sources add to them)
 	ftl_overhaul_type = warp
-	ftl_overhaul_range = 50
-	ftl_overhaul_speed = 1.0
-	ftl_overhaul_windup = 1.0
-	ftl_overhaul_winddown = 1.0
 	ship_modifier = {
+		ship_warp_range_add = 50	# Stellaris FTL Overhaul (StellarisFTL DLL)
 		ship_disengage_opportunities_add = 1
 	}
 	ai_weight = {
@@ -313,14 +311,14 @@ utility_component_template = {
 		}
 	}
 	ftl = yes
-	# Stellaris FTL Overhaul (read by the DLL): a warp drive, its jump range, flight speed and
-	# windup / winddown multipliers (ship_warp_* modifiers of other sources apply on top)
+	# Stellaris FTL Overhaul (read by the DLL): a warp drive; its jump range, flight speed and windup / winddown
+	# are ship_warp_* modifiers (ship_modifier: shown in the tooltip; other sources add to them)
 	ftl_overhaul_type = warp
-	ftl_overhaul_range = 70
-	ftl_overhaul_speed = 1.5
-	ftl_overhaul_windup = 0.75
-	ftl_overhaul_winddown = 0.75
 	ship_modifier = {
+		ship_warp_range_add = 70	# Stellaris FTL Overhaul (StellarisFTL DLL)
+		ship_warp_speed_mult = 0.5	# Stellaris FTL Overhaul (StellarisFTL DLL)
+		ship_warp_windup_mult = -0.25	# Stellaris FTL Overhaul (StellarisFTL DLL)
+		ship_warp_winddown_mult = -0.25	# Stellaris FTL Overhaul (StellarisFTL DLL)
 		ship_disengage_opportunities_add = 1
 	}
 	ai_weight = {
@@ -358,14 +356,14 @@ utility_component_template = {
 		}
 	}
 	ftl = yes
-	# Stellaris FTL Overhaul (read by the DLL): a warp drive, its jump range, flight speed and
-	# windup / winddown multipliers (ship_warp_* modifiers of other sources apply on top)
+	# Stellaris FTL Overhaul (read by the DLL): a warp drive; its jump range, flight speed and windup / winddown
+	# are ship_warp_* modifiers (ship_modifier: shown in the tooltip; other sources add to them)
 	ftl_overhaul_type = warp
-	ftl_overhaul_range = 90
-	ftl_overhaul_speed = 2.0
-	ftl_overhaul_windup = 0.5
-	ftl_overhaul_winddown = 0.5
 	ship_modifier = {
+		ship_warp_range_add = 90	# Stellaris FTL Overhaul (StellarisFTL DLL)
+		ship_warp_speed_mult = 1	# Stellaris FTL Overhaul (StellarisFTL DLL)
+		ship_warp_windup_mult = -0.5	# Stellaris FTL Overhaul (StellarisFTL DLL)
+		ship_warp_winddown_mult = -0.5	# Stellaris FTL Overhaul (StellarisFTL DLL)
 		ship_disengage_opportunities_add = 1
 	}
 	ai_weight = {
@@ -395,13 +393,9 @@ utility_component_template = {
 	icon_frame = 1
 	power = 0
 	ftl = yes
-	# Stellaris FTL Overhaul (read by the DLL): a warp drive, its jump range, flight speed and
-	# windup / winddown multipliers (ship_warp_* modifiers of other sources apply on top)
+	# Stellaris FTL Overhaul (read by the DLL): a warp drive; its jump range, flight speed and windup / winddown
+	# are ship_warp_* modifiers (ship_modifier: shown in the tooltip; other sources add to them)
 	ftl_overhaul_type = warp
-	ftl_overhaul_range = 50
-	ftl_overhaul_speed = 1.0
-	ftl_overhaul_windup = 1.0
-	ftl_overhaul_winddown = 1.0
 	resources = {
 		category = ship_components
 		inline_script = {
@@ -410,6 +404,7 @@ utility_component_template = {
 		}
 	}
 	ship_modifier = {
+		ship_warp_range_add = 50	# Stellaris FTL Overhaul (StellarisFTL DLL)
 		ship_disengage_opportunities_add = 1
 	}
 	ai_weight = {
@@ -433,13 +428,9 @@ utility_component_template = {
 	icon_frame = 1
 	power = 0
 	ftl = yes
-	# Stellaris FTL Overhaul (read by the DLL): a warp drive, its jump range, flight speed and
-	# windup / winddown multipliers (ship_warp_* modifiers of other sources apply on top)
+	# Stellaris FTL Overhaul (read by the DLL): a warp drive; its jump range, flight speed and windup / winddown
+	# are ship_warp_* modifiers (ship_modifier: shown in the tooltip; other sources add to them)
 	ftl_overhaul_type = warp
-	ftl_overhaul_range = 70
-	ftl_overhaul_speed = 1.5
-	ftl_overhaul_windup = 0.75
-	ftl_overhaul_winddown = 0.75
 	resources = {
 		category = ship_components
 		inline_script = {
@@ -448,6 +439,10 @@ utility_component_template = {
 		}
 	}
 	ship_modifier = {
+		ship_warp_range_add = 70	# Stellaris FTL Overhaul (StellarisFTL DLL)
+		ship_warp_speed_mult = 0.5	# Stellaris FTL Overhaul (StellarisFTL DLL)
+		ship_warp_windup_mult = -0.25	# Stellaris FTL Overhaul (StellarisFTL DLL)
+		ship_warp_winddown_mult = -0.25	# Stellaris FTL Overhaul (StellarisFTL DLL)
 		ship_disengage_opportunities_add = 1
 	}
 	ai_weight = {
@@ -471,13 +466,9 @@ utility_component_template = {
 	icon_frame = 1
 	power = 0
 	ftl = yes
-	# Stellaris FTL Overhaul (read by the DLL): a warp drive, its jump range, flight speed and
-	# windup / winddown multipliers (ship_warp_* modifiers of other sources apply on top)
+	# Stellaris FTL Overhaul (read by the DLL): a warp drive; its jump range, flight speed and windup / winddown
+	# are ship_warp_* modifiers (ship_modifier: shown in the tooltip; other sources add to them)
 	ftl_overhaul_type = warp
-	ftl_overhaul_range = 90
-	ftl_overhaul_speed = 2.0
-	ftl_overhaul_windup = 0.5
-	ftl_overhaul_winddown = 0.5
 	resources = {
 		category = ship_components
 		inline_script = {
@@ -486,6 +477,10 @@ utility_component_template = {
 		}
 	}
 	ship_modifier = {
+		ship_warp_range_add = 90	# Stellaris FTL Overhaul (StellarisFTL DLL)
+		ship_warp_speed_mult = 1	# Stellaris FTL Overhaul (StellarisFTL DLL)
+		ship_warp_windup_mult = -0.5	# Stellaris FTL Overhaul (StellarisFTL DLL)
+		ship_warp_winddown_mult = -0.5	# Stellaris FTL Overhaul (StellarisFTL DLL)
 		ship_disengage_opportunities_add = 1
 	}
 	ai_weight = {

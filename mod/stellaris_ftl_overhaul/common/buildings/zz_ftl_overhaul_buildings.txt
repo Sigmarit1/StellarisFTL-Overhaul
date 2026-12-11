@@ -1,0 +1,339 @@
+# Stellaris FTL Overhaul: vanilla buildings (4.6.2), overridden by key (zz_: the last definition wins).
+# Changed only: planetary_ftl_inhibitor removed - planets inhibit FTL only with the own building building_ftl_inhibitor
+# (common/buildings/ftl_overhaul_buildings.txt; user decision 2026-12-10). Fallen empire strongholds
+# (building_fe_stronghold) keep their built-in inhibitor.
+
+@buildtime_3 = 360	# 21_wilderness_buildings.txt (file-local variable there)
+
+# 09_army_buildings.txt
+building_fortress = {
+	base_buildtime = @b1_time
+	can_build = no
+	# Stellaris FTL Overhaul: planetary_ftl_inhibitor removed (building_ftl_inhibitor)
+	position_priority = 100
+	can_be_ruined = no
+	category = army
+
+	building_sets = {
+		government
+		fortress
+	}
+
+	potential = {
+		exists = owner
+		owner = { is_wilderness_empire = no } # see 'building_planetary_carapace_2'
+	}
+	allow = {
+		has_upgraded_capital = yes
+	}
+
+	resources = {
+		category = planet_buildings_strongholds
+		inline_script = {
+			script = buildings/nomadic_cost_switcher
+			REGULAR_RESOURCE = minerals
+			NOMADIC_RESOURCE = volatile_motes
+			COST = @b2_minerals
+			NOMADIC_COST_MULT = @nomadic_minerals_to_strategic_ratio
+		}
+		cost = {
+			volatile_motes = @b2_rare_cost
+		}
+		upkeep = {
+			energy = 1
+			volatile_motes = @b2_rare_upkeep
+		}
+	}
+
+	prerequisites = {
+		"tech_global_defense_grid"
+	}
+	show_tech_unlock_if = {
+		is_wilderness_empire = no
+	}
+
+	inline_script = {
+		script = jobs/soldiers_add
+		AMOUNT = @building_static_jobs_high
+	}
+}
+
+# 20_machine_age_buildings.txt
+building_grand_battlements_of_steel = {
+	position_priority = 100
+	can_be_ruined = no
+	base_buildtime = @b3_time
+	can_build = no
+	can_demolish = {
+		owner? = {
+			has_country_flag = cybernetic_creed_war
+		}
+	}
+	category = army
+
+	building_sets = {
+		government
+		fortress
+		unity
+	}
+
+	allow = {
+		has_major_upgraded_capital = yes
+		hidden_trigger = {
+			exists = owner
+			owner = { has_origin = origin_cybernetic_creed }
+		}
+		custom_tooltip = {
+			fail_text = not_cybernetic_creed_war
+			owner = { has_country_flag = cybernetic_creed_war }
+		}
+	}
+
+	destroy_trigger = {
+		exists = owner
+		OR = {
+			has_modifier = resort_colony
+			has_modifier = slave_colony
+			owner = {
+				OR = {
+					NOT = { has_origin = origin_cybernetic_creed }
+					AND = {
+						has_origin = origin_cybernetic_creed
+						OR = {
+							has_country_flag = cybernetic_creed_research
+							has_country_flag = cybernetic_creed_construction
+							has_country_flag = cybernetic_creed_labor
+							has_country_flag = cybernetic_creed_general
+						}
+					}
+				}
+			}
+		}
+	}
+
+	# Stellaris FTL Overhaul: planetary_ftl_inhibitor removed (building_ftl_inhibitor)
+
+	planet_modifier = {
+		planet_orbital_bombardment_damage = -0.3
+	}
+
+	inline_script = {
+		script = jobs/politician_add
+		AMOUNT = @building_static_jobs_low
+	}
+
+	inline_script = {
+		script = jobs/soldiers_add
+		AMOUNT = @building_static_jobs_high
+	}
+
+	inline_script = {
+		script = jobs/unity_jobs_add
+		AMOUNT = @building_static_jobs_low
+	}
+
+	resources = {
+		category = planet_buildings_strongholds
+		inline_script = {
+			script = buildings/nomadic_cost_switcher
+			REGULAR_RESOURCE = minerals
+			NOMADIC_RESOURCE = volatile_motes
+			COST = @b1_minerals
+			NOMADIC_COST_MULT = @nomadic_minerals_to_strategic_ratio
+		}
+		upkeep = {
+			energy = @b1_upkeep
+		}
+	}
+}
+
+# 21_wilderness_buildings.txt
+building_planetary_carapace_2 = { # substitute for 'building_fortress'
+	icon = "planetary_carapace_2"
+	ruined_icon = "wilderness_building_ruined"
+	base_buildtime = @buildtime_3
+	category = army
+	can_build = no
+    can_demolish = yes
+	# Stellaris FTL Overhaul: planetary_ftl_inhibitor removed (building_ftl_inhibitor)
+
+	building_sets = {
+		government
+		fortress
+	}
+
+	inline_script = {
+		script = buildings/wilderness_buildings_potential_destroy
+	}
+	allow = {
+		has_upgraded_capital = yes
+	}
+	prerequisites = {
+		"tech_global_defense_grid"
+	}
+	show_tech_unlock_if = {
+		is_wilderness_empire = yes
+	}
+
+	resources = {
+		category = planet_buildings
+		cost = {
+			minerals = @b3_minerals
+			biomass = @b3_biomass
+			volatile_motes = @b2_rare_cost
+		}
+		upkeep = {
+			minerals = @b3_upkeep
+			volatile_motes = @b2_rare_upkeep
+		}
+	}
+
+	inline_script = {
+		script = jobs/soldiers_add
+		AMOUNT = @building_static_jobs
+	}
+
+	inline_script = {
+		script = buildings/on_all_wilderness_buildings_districts
+	}
+
+	ai_estimate_without_unemployment = yes
+}
+
+# 22_biogenesis_buildings.txt
+building_citadel_uplink = {
+	base_buildtime = @b3_time
+	# Stellaris FTL Overhaul: planetary_ftl_inhibitor removed (building_ftl_inhibitor)
+	position_priority = 100
+	can_be_ruined = no
+	category = army
+	planet_limit = 1
+
+	category = planet_buildings
+
+	building_sets = {
+		government
+		fortress
+	}
+
+	potential = {
+		exists = owner
+		owner = {
+			has_origin = origin_starlit_citadel
+		}
+	}
+
+	allow = {
+		exists = solar_system
+		solar_system = {
+			custom_tooltip = {
+				text = "requires_deep_space_citadel"
+				count_ship_in_system = {
+					limit = {
+						is_space_citadel_ship_size = yes
+					}
+					count > 0
+				}
+			}
+		}
+	}
+
+	destroy_trigger = {
+		exists = owner
+		exists = solar_system
+		OR = {
+			owner = {
+				NOT = {
+					has_origin = origin_starlit_citadel
+				}
+			}
+			solar_system = {
+				count_ship_in_system = {
+					limit = {
+						is_space_citadel_ship_size = yes
+					}
+					count = 0
+				}
+			}
+		}
+	}
+
+	convert_to = {
+		building_fortress
+	}
+
+	resources = {
+		category = planet_buildings
+		inline_script = {
+			script = buildings/nomadic_cost_switcher
+			REGULAR_RESOURCE = minerals
+			NOMADIC_RESOURCE = volatile_motes
+			COST = @b3_minerals
+			NOMADIC_COST_MULT = @nomadic_minerals_to_strategic_ratio
+		}
+		upkeep = {
+			energy = @b3_upkeep
+		}
+	}
+
+	triggered_planet_modifier = {
+		potential = {
+			exists = solar_system
+			OR = {
+				is_scope_valid = no
+				AND = {
+					exists = owner
+					owner = { is_regular_empire = yes }
+				}
+			}
+		}
+		job_skywatcher_add = @building_static_jobs
+		mult = solar_system.value:skywatcher_dsc_mult
+	}
+
+	triggered_planet_modifier = {
+		potential = {
+			exists = solar_system
+			exists = owner
+			owner = { is_gestalt = yes }
+		}
+		job_skywatcher_drone_add = @building_static_jobs
+		mult = solar_system.value:skywatcher_dsc_mult
+	}
+
+	triggered_desc = {
+		trigger = {
+			exists = owner
+			exists = solar_system
+			owner = {
+				is_gestalt = no
+			}
+			NOT = {
+				solar_system = {
+					any_ship_in_system = {
+						is_ship_size = starbase_deep_space_citadel_3
+					}
+				}
+			}
+		}
+		text = job_skywatcher_add_dsc_tt
+	}
+
+	triggered_desc = {
+		trigger = {
+			exists = owner
+			exists = solar_system
+			owner = {
+				is_gestalt = yes
+			}
+			NOT = {
+				solar_system = {
+					any_ship_in_system = {
+						is_ship_size = starbase_deep_space_citadel_3
+					}
+				}
+			}
+		}
+		text = job_skywatcher_drone_add_dsc_tt
+	}
+}

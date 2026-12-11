@@ -12,13 +12,21 @@ ftl_magnet_building = {
 		owner = {
 			has_technology = tech_ftl_magnet
 		}
-		is_normal_starbase = yes
+		OR = {
+			is_normal_starbase = yes
+			is_space_citadel = yes
+			is_orbital_ring = yes
+		}
 	}
 
 	possible = {
 		custom_tooltip = {
 			fail_text = "requires_starport"
-			has_starbase_size >= starbase_starport
+			OR = {
+				is_space_citadel = yes
+				is_orbital_ring = yes
+				has_starbase_size >= starbase_starport
+			}
 		}
 	}
 
@@ -54,13 +62,21 @@ ftl_inhibitor_building = {
 		owner = {
 			has_technology = tech_ftl_inhibitor
 		}
-		is_normal_starbase = yes
+		OR = {
+			is_normal_starbase = yes
+			is_space_citadel = yes	# deep space citadels: their vanilla required inhibitor component does nothing here
+			is_orbital_ring = yes
+		}
 	}
 
 	possible = {
 		custom_tooltip = {
 			fail_text = "requires_starport"
-			has_starbase_size >= starbase_starport
+			OR = {
+				is_space_citadel = yes
+				is_orbital_ring = yes
+				has_starbase_size >= starbase_starport
+			}
 		}
 	}
 

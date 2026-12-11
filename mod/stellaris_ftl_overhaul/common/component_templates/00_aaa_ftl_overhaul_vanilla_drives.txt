@@ -60,10 +60,12 @@ utility_component_template = {
 	# (game_start.1 gives the option). Vanilla: ftl = no, jumpdrive = yes, jump range -50 %, cooldown -25 %.
 	ftl = yes
 	ftl_overhaul_type = warp
-	ftl_overhaul_range = 80
-	ftl_overhaul_speed = 0.2
-	ftl_overhaul_windup = 2.0
-	ftl_overhaul_winddown = 0.5
+	ship_modifier = {
+		ship_warp_range_add = 80	# Stellaris FTL Overhaul (StellarisFTL DLL)
+		ship_warp_speed_mult = -0.8	# Stellaris FTL Overhaul (StellarisFTL DLL)
+		ship_warp_windup_mult = 1	# Stellaris FTL Overhaul (StellarisFTL DLL)
+		ship_warp_winddown_mult = -0.5	# Stellaris FTL Overhaul (StellarisFTL DLL)
+	}
 	prerequisites = { "tech_subspace_drive" }
 	ai_weight = {
 		weight = 1

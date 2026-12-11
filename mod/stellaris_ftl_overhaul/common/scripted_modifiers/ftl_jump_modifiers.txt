@@ -1,0 +1,42 @@
+# StellarisFTL: jump drive ship modifiers (normal moves of jump drive ships). The game does nothing with them by
+# itself; the StellarisFTL DLL reads them from each jump drive ship (the drives give them in their ship_modifier):
+#   range    = ship_jump_range_add x (1 + ship_jump_range_mult)
+#   windup   = JUMP_DRIVE_MOVE_WINDUP x (1 + ship_jump_windup_mult)      micro updates per jump (10 per day)
+#   winddown = JUMP_DRIVE_MOVE_WINDDOWN x (1 + ship_jump_winddown_mult)  micro updates per jump
+# The vanilla Jump order keeps its own modifiers (ship_ftl_jumpdrive_range_mult, ship_jumpdrive_cooldown_mult).
+
+ship_jump_range_add = {
+	icon = mod_ship_ftl_jumpdrive_range_mult
+	good = yes
+	category = ship
+}
+
+ship_jump_range_mult = {
+	icon = mod_ship_ftl_jumpdrive_range_mult
+	percentage = yes
+	good = yes
+	category = ship
+}
+
+ship_jump_windup_mult = {
+	icon = mod_ship_windup_mult
+	percentage = yes
+	good = no
+	category = ship
+}
+
+ship_jump_winddown_mult = {
+	icon = mod_ship_windup_mult
+	percentage = yes
+	good = no
+	category = ship
+}
+
+# Normal moves of a jump drive ship fly through space instead of the instant transit when it is above 0: at the warp
+# speed (WARP_SPEED_PERCENT % of the hyperdrive speed) x this value. 0 (no source) = instant.
+ship_jump_flight_speed = {
+	icon = mod_ship_interstellar_speed_mult
+	good = yes
+	category = ship
+}
+

@@ -246,3 +246,60 @@ ftl_overhaul_has_drive_tech = {
 		}
 	}
 }
+
+# Country scope: a hyperspace empire (not warp / wormhole) that is this country's federation member, defensive pact
+# partner or subject (hyper relay AI weight of warp / wormhole empires).
+ftl_has_hyperspace_partner = {
+	any_relation = {
+		is_country_type = default
+		NOR = {
+			has_country_flag = ftl_type_warp
+			has_country_flag = ftl_type_wormhole
+		}
+		OR = {
+			is_in_federation_with = prev
+			has_defensive_pact = prev
+			has_overlord = prev
+		}
+	}
+}
+
+# System scope: a frontier system of COUNTRY (any FTL type): a not friendly regular empire owns a system within
+# 100 units (planetary FTL inhibitor AI weight).
+ftl_frontier_system = {
+	any_country = {
+		is_country_type = default
+		NOR = {
+			is_same_value = $COUNTRY$
+			is_in_federation_with = $COUNTRY$
+			has_association_status = $COUNTRY$
+			has_defensive_pact = $COUNTRY$
+			has_non_aggression_pact = $COUNTRY$
+			has_overlord = $COUNTRY$
+			AND = {
+				has_subject = $COUNTRY$
+				has_loyalty > 0
+			}
+		}
+		any_system_within_border = {
+			distance = { source = prevprev type = euclidean max_distance <= 100 }
+		}
+	}
+}
+
+# System scope: a fortress in the system - a planet with a fortress / stronghold building or an armed starbase.
+ftl_system_has_fortress = {
+	OR = {
+		any_system_planet = {
+			OR = {
+				has_building = building_stronghold
+				has_building = building_fortress
+			}
+		}
+		AND = {
+			exists = starbase
+			starbase = { ftl_starbase_is_armed = yes }
+		}
+	}
+}
+

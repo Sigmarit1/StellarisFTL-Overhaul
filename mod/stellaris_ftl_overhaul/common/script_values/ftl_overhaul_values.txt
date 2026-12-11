@@ -6,3 +6,37 @@ ftl_ai_wormhole_station_limit = {
 	multiply = 0.5
 	add = 2
 }
+
+# AI wish to build the planetary FTL inhibitor (building_ftl_inhibitor: additional_ai_weight). Scope: planet.
+# Only frontier planets (a not friendly regular empire owns a system within 100 units of this one): 100 when the
+# system has a fortress (a planetary fortress / stronghold or an armed starbase), 60 when the system has no
+# shipyard, 15 otherwise (a shipyard system without a fortress); 0 elsewhere. User decision 2026-12-10.
+ftl_ai_planet_inhibitor_weight = {
+	base = 0
+	# MTTH syntax (additional_ai_weight reads the value as MTTH: no if / else)
+	modifier = {
+		add = 15
+		exists = owner
+		solar_system = { ftl_frontier_system = { COUNTRY = root.owner } }
+	}
+	modifier = {
+		add = 85
+		exists = owner
+		solar_system = {
+			ftl_frontier_system = { COUNTRY = root.owner }
+			ftl_system_has_fortress = yes
+		}
+	}
+	modifier = {
+		add = 45
+		exists = owner
+		solar_system = {
+			ftl_frontier_system = { COUNTRY = root.owner }
+			ftl_system_has_fortress = no
+			NAND = {
+				exists = starbase
+				starbase = { has_starbase_module = shipyard }
+			}
+		}
+	}
+}

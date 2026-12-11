@@ -1,6 +1,8 @@
 # Stellaris FTL Overhaul: wormhole generators of the wormhole station (component set
-# ftl_wormhole_generator). The StellarisFTL DLL reads ftl_overhaul_type / ftl_overhaul_range: the
-# station reaches range x (1 + country_wormhole_range_mult), at most the define
+# ftl_wormhole_generator). The StellarisFTL DLL reads ftl_overhaul_type and the range, the ship modifier
+# ship_wormhole_range_add (ship_modifier; the game applies a station's component modifiers a while after a load,
+# until then WORMHOLE_BASE_RANGE): the station reaches range x
+# (1 + country_wormhole_range_mult), at most the define
 # NFTLOverhaul.WORMHOLE_MAX_RANGE. Tier 0 has no technology (every country needs a component for the
 # auto-generated design); 1-3 come with the wormhole technologies (1.9: 65 / +50% / +100%).
 
@@ -11,7 +13,9 @@ utility_component_template = {
 	icon_frame = 1
 	power = 0
 	ftl_overhaul_type = wormhole_generator
-	ftl_overhaul_range = 65
+	ship_modifier = {	# the range (shown in the tooltip; read by the DLL)
+		ship_wormhole_range_add = 65
+	}
 	component_set = "ftl_wormhole_generator"
 	upgrades_to = "FTL_WORMHOLE_GENERATOR_1"
 	ai_weight = { weight = 1 }
@@ -24,7 +28,9 @@ utility_component_template = {
 	icon_frame = 1
 	power = 0
 	ftl_overhaul_type = wormhole_generator
-	ftl_overhaul_range = 65
+	ship_modifier = {	# the range (shown in the tooltip; read by the DLL)
+		ship_wormhole_range_add = 65
+	}
 	prerequisites = { "tech_wormhole_generation_1" }
 	component_set = "ftl_wormhole_generator"
 	upgrades_to = "FTL_WORMHOLE_GENERATOR_2"
@@ -38,7 +44,9 @@ utility_component_template = {
 	icon_frame = 1
 	power = 0
 	ftl_overhaul_type = wormhole_generator
-	ftl_overhaul_range = 97
+	ship_modifier = {	# the range (shown in the tooltip; read by the DLL)
+		ship_wormhole_range_add = 97
+	}
 	prerequisites = { "tech_wormhole_generation_2" }
 	component_set = "ftl_wormhole_generator"
 	upgrades_to = "FTL_WORMHOLE_GENERATOR_3"
@@ -52,7 +60,9 @@ utility_component_template = {
 	icon_frame = 1
 	power = 0
 	ftl_overhaul_type = wormhole_generator
-	ftl_overhaul_range = 130
+	ship_modifier = {	# the range (shown in the tooltip; read by the DLL)
+		ship_wormhole_range_add = 130
+	}
 	prerequisites = { "tech_wormhole_generation_3" }
 	component_set = "ftl_wormhole_generator"
 	ai_weight = { weight = 1000 }

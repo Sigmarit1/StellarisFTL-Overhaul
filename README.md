@@ -31,6 +31,15 @@ game — **hyperspace, warp and wormholes** — with their own rules, as in Stel
 - Ships with different FTL types never share a fleet: mixed fleets (events, old saves) are split, the Fleet Manager
   offers only designs of the template's FTL type. FTL components need only their technology (an empire can build ships
   of another FTL type after FTL reverse engineering).
+- FTL inhibitors are buildings: on starbases from starport up, deep space citadels and orbital rings (the FTL magnet
+  too), and the **Planetary FTL Inhibitor** on planets; planets do not inhibit by themselves any more (fallen empire
+  strongholds still do). The AI builds planetary inhibitors on its frontier worlds.
+- Warp and wormhole empires rarely build hyper relays (unless a hyperspace ally or subject can use them).
+- FTL drive stats are ship modifiers shown in the component tooltips (warp range / speed / windup / winddown, jump drive
+  move range, wormhole generator range, simultaneous wormholes of a station).
+- The galaxy map tooltip names the reason when a fleet has no route because of a jump condition.
+- Faster: idle automated ships (construction ships, explorers) with nothing to do retry only every 10 days; repeated
+  warp path searches are cached.
 
 **Choosing the FTL method in the empire designer**
 
@@ -61,7 +70,7 @@ The mod has two parts and **both** are needed:
 2. **`version.dll`** — the code that changes the game's rules (path finding, jumps, inhibitors). Without it the mod
    does not work.
 
-The DLL works only with its own game version: v0.4 — with **Stellaris 4.6.2** (Windows, 64-bit). On any other version
+The DLL works only with its own game version: v0.5 — with **Stellaris 4.6.2** (Windows, 64-bit). On any other version
 the DLL changes nothing and the game runs as without it — wait for a new version of the mod.
 
 ### Option 1. The mod from the Steam Workshop
@@ -140,10 +149,6 @@ changes): [`docs/REFERENCE.md`](docs/REFERENCE.md) (English), [`docs/REFERENCE_r
 | field | values | meaning |
 |---|---|---|
 | `ftl_overhaul_type` | `warp` / `jump` / `wormhole` / `wormhole_generator` | a warp drive / the drive of wormhole ships / the generator of a wormhole station. Without it a FTL component is a hyperdrive |
-| `ftl_overhaul_range` | number > 0 | warp drive: jump range in map units (default 50); jump drive: range of its normal moves; generator: station range (no generator: `WORMHOLE_BASE_RANGE`) |
-| `ftl_overhaul_speed` | number > 0 | warp: flight speed multiplier; jump drive: without it instant transit, with it flight at this × warp speed |
-| `ftl_overhaul_windup` | number | warp: windup multiplier; jump drive: × `JUMP_DRIVE_MOVE_WINDUP` per jump |
-| `ftl_overhaul_winddown` | number | warp: winddown multiplier; jump drive: × `JUMP_DRIVE_MOVE_WINDDOWN` per jump |
 | `ftl_overhaul_inhibitor_radius` | number > 0 | FTL inhibitor component: catch radius (default `INHIBITOR_RADIUS`) |
 | `ftl_overhaul_jump_from` / `ftl_overhaul_jump_to` | trigger block | any FTL drive: from / into which systems its normal moves may jump (THIS = system, FROM = owner, FROMFROM = fleet; cached per day; not the vanilla Jump order, not hyperlanes) |
 
@@ -187,6 +192,7 @@ Fields of any bypass type (default `no`; the bypass decides, not the fleet's FTL
 | `ftl_overhaul_inhibitable` | `no` / `line` / `reach` | caught by hostile FTL inhibitors: `line` — the jump line passes an inhibitor's catch radius; `reach` — the same, only inhibitors within the jump's reach (warp range / station range). Never a jump back to where the fleet came from; from the inhibitor's own system a fleet may only go back |
 | `ftl_overhaul_magnetic` | `yes` / `no` | fleets arriving through it come out next to a hostile FTL magnet |
 | `ftl_overhaul_users` | `hyper` / `warp` / `wormhole` / `jump`, several in quotes | which fleets may use the bypass (default: every fleet); the type's own rules (range, own station) still apply |
+| `ftl_overhaul_jump_from` / `ftl_overhaul_jump_to` | trigger block | none | conditions of the bypass itself: from which system (the entry bypass's) / into which system (the exit bypass's) a move through bypasses of this type may go - for every fleet, any FTL type; vanilla types too when overridden (e.g. gateways). THIS = the system, FROM = the fleet's owner, FROMFROM = the fleet (searches without a fleet: no fleet, the country if known). Cached per day |
 
 The mod's warp anchors and wormhole stations have both inhibitor/magnet keys; vanilla gateways and wormholes have none. Users: anchors `"warp wormhole jump"`, stations `wormhole`, vanilla hyper relays `hyper` (overridden).
 
@@ -214,7 +220,7 @@ Distances in map units (as the trigger `distance`).
 | `WORMHOLE_BASE_CAPACITY` | 200 | capacity to open a wormhole: this + fleet size |
 | `WORMHOLE_FOREIGN_CAPACITY_MULT` | 1.3 | x into a system not owned by the fleet's owner |
 | `WORMHOLE_OPEN_RATE` | 1.3 | capacity a station gathers per micro update (10 per day) |
-| `WORMHOLE_STATION_QUEUE` | 1 | 1: one wormhole per station at a time; 0: no queue |
+| `WORMHOLE_STATION_QUEUE` | 1 | wormholes a station opens at once (+ its `ship_wormhole_queue_add`); 0: no queue |
 | `WARP_SPEED_PERCENT` | 35 | warp flight speed, % of the hyperdrive speed |
 | `WARP_WINDUP_PER_UNIT` | 1 | windup, micro updates per map unit |
 | `WARP_WINDDOWN_PER_UNIT` | 8 | winddown, micro updates per map unit |
@@ -225,11 +231,13 @@ The FTL magnet pull distance is the vanilla `NGameplay.FTL_MAGNET_DISTANCE`.
 ### Modifiers
 
 Ship: `ship_warp_range_add`, `ship_warp_range_mult`, `ship_warp_speed_mult`, `ship_warp_windup_mult`,
-`ship_warp_winddown_mult`. Country: `country_wormhole_range_mult`, `country_wormhole_open_speed_mult`.
+`ship_warp_winddown_mult`; jump drives: `ship_jump_range_add`, `ship_jump_range_mult`, `ship_jump_windup_mult`,
+`ship_jump_winddown_mult`, `ship_jump_flight_speed`; wormhole stations: `ship_wormhole_range_add`, `ship_wormhole_queue_add`. The mod's drives and generators give their own values with these
+(`ship_modifier`). Country: `country_wormhole_range_mult`, `country_wormhole_open_speed_mult`.
 
 ### Numbers in texts
 
-`$FTLO_VAL_<COMPONENT_KEY>_RANGE$` (`_SPEED`, `_WINDUP`, `_WINDDOWN`, `_INHIBITOR_RADIUS`) and
+`$FTLO_VAL_<COMPONENT_KEY>_INHIBITOR_RADIUS$` and
 `$FTLO_VAL_DEFINE_<NAME>$` are filled in by the DLL with the real values; give each used key a
 fallback in your yml (`FTLO_VAL_...: "?"`).
 
@@ -280,6 +288,15 @@ Interactive and is used under its rules for user-made content; it is not covered
 - Корабли с разными типами FTL не бывают в одном флоте: смешанные флоты (события, старые сохранения) разделяются,
   менеджер флотов предлагает только проекты типа FTL шаблона. FTL-компонентам нужна только их технология (после обратной
   разработки FTL империя может строить корабли другого типа).
+- Подавители FTL — здания: на звёздных базах от порта, цитаделях глубокого космоса и орбитальных кольцах (FTL-магнит
+  тоже), и **Планетарный подавитель FTL** на планетах; сами планеты больше не подавляют (твердыни угасших — по-прежнему).
+  ИИ строит планетарные подавители на пограничных мирах.
+- Варп- и червоточинные империи редко строят гиперретрансляторы (если ими не может пользоваться гипер-союзник или подданный).
+- Характеристики FTL-двигателей — модификаторы корабля, видны в подсказке компонента (дальность / скорость / разгон /
+  торможение варпа, дальность хода прыжкового двигателя, дальность генератора червоточин, одновременные червоточины станции).
+- Подсказка системы на карте называет причину, если пути нет из-за условия прыжка.
+- Быстрее: простаивающие автоматические корабли (строители, исследователи) повторяют поиск цели раз в 10 дней; повторные
+  поиски пути варп-флотов кэшируются.
 
 **Выбор способа FTL в конструкторе империи**
 
@@ -309,7 +326,7 @@ Interactive and is used under its rules for user-made content; it is not covered
 1. **Скриптовый мод** `stellaris_ftl_overhaul` — технологии, компоненты, здания, тексты.
 2. **`version.dll`** — код, который меняет правила игры (поиск пути, прыжки, подавители). Без него мод не работает.
 
-DLL работает только со своей версией игры: v0.4 — со **Stellaris 4.6.2** (Windows, 64 бит). На другой версии DLL
+DLL работает только со своей версией игры: v0.5 — со **Stellaris 4.6.2** (Windows, 64 бит). На другой версии DLL
 ничего не меняет, игра идёт как без неё — нужно дождаться новой версии мода.
 
 ### Вариант 1. Мод из мастерской Steam
@@ -387,10 +404,6 @@ DLL добавляет свои скриптовые ключи; без DLL иг
 | поле | значения | смысл |
 |---|---|---|
 | `ftl_overhaul_type` | `warp` / `jump` / `wormhole` / `wormhole_generator` | варп-двигатель / двигатель червоточинного корабля / генератор станции червоточин. Без поля FTL-компонент — гипердвигатель |
-| `ftl_overhaul_range` | число > 0 | варп: дальность прыжка, ед. карты (по умолчанию 50); прыжковый: дальность хода; генератор: радиус станции (без генератора — `WORMHOLE_BASE_RANGE`) |
-| `ftl_overhaul_speed` | число > 0 | варп: множитель скорости полёта; прыжковый: без поля — мгновенно, с полем — полёт со скоростью варпа × это |
-| `ftl_overhaul_windup` | число | варп: множитель разгона; прыжковый: × `JUMP_DRIVE_MOVE_WINDUP` на прыжок |
-| `ftl_overhaul_winddown` | число | варп: множитель торможения; прыжковый: × `JUMP_DRIVE_MOVE_WINDDOWN` на прыжок |
 | `ftl_overhaul_inhibitor_radius` | число > 0 | компонент-подавитель: радиус перехвата (по умолчанию `INHIBITOR_RADIUS`) |
 | `ftl_overhaul_jump_from` / `ftl_overhaul_jump_to` | блок условий | любой FTL-двигатель: из каких / в какие системы можно прыгать обычным ходом (THIS — система, FROM — владелец, FROMFROM — флот; кэш на день; не ванильный приказ «Прыжок», не гиперлинии) |
 
@@ -421,6 +434,7 @@ DLL добавляет свои скриптовые ключи; без DLL иг
 | `ftl_overhaul_inhibitable` | `no` / `line` / `reach` | ловят враждебные подавители FTL: `line` — линия прыжка проходит в радиусе перехвата; `reach` — то же, но только подавители в пределах досягаемости прыжка (дальность варпа / радиус станции). Прыжок назад, откуда флот прибыл, — никогда; из системы подавителя можно уйти только назад |
 | `ftl_overhaul_magnetic` | `yes` / `no` | прибывшие через него выходят рядом с враждебным FTL-магнитом |
 | `ftl_overhaul_users` | `hyper` / `warp` / `wormhole` / `jump`, несколько — в кавычках | какие флоты могут пользоваться байпасом (по умолчанию — все); правила типа (дальность, своя станция) остаются |
+| `ftl_overhaul_jump_from` / `ftl_overhaul_jump_to` | блок условий | нет | условия самого байпаса: из какой системы (байпаса входа) / в какую (байпаса выхода) можно пройти через байпасы этого типа — для всех флотов любого типа FTL; ванильных типов тоже, если их переопределить (например, врата). THIS — система, FROM — страна флота, FROMFROM — флот (в поисках без флота: флота нет, страна — если известна). Кэш на день |
 
 У варп-якорей и станций червоточин мода — оба ключа подавителя и магнита; у ванильных врат и червоточин — нет. Пользователи: якоря `"warp wormhole jump"`, станции `wormhole`, ванильные гиперретрансляторы `hyper` (переопределены).
 
@@ -448,7 +462,7 @@ DLL добавляет свои скриптовые ключи; без DLL иг
 | `WORMHOLE_BASE_CAPACITY` | 200 | ёмкость открытия червоточины: это + размер флота |
 | `WORMHOLE_FOREIGN_CAPACITY_MULT` | 1.3 | × в систему не своей страны |
 | `WORMHOLE_OPEN_RATE` | 1.3 | ёмкость, которую станция набирает за микрообновление (10 в день) |
-| `WORMHOLE_STATION_QUEUE` | 1 | 1 — одна червоточина на станцию за раз; 0 — без очереди |
+| `WORMHOLE_STATION_QUEUE` | 1 | сколько червоточин станция открывает одновременно (+ её `ship_wormhole_queue_add`); 0 — без очереди |
 | `WARP_SPEED_PERCENT` | 35 | скорость варп-полёта, % от скорости гипера |
 | `WARP_WINDUP_PER_UNIT` | 1 | разгон, микрообновлений на единицу расстояния |
 | `WARP_WINDDOWN_PER_UNIT` | 8 | торможение, микрообновлений на единицу расстояния |
@@ -459,11 +473,13 @@ DLL добавляет свои скриптовые ключи; без DLL иг
 ### Модификаторы
 
 Корабль: `ship_warp_range_add`, `ship_warp_range_mult`, `ship_warp_speed_mult`, `ship_warp_windup_mult`,
-`ship_warp_winddown_mult`. Страна: `country_wormhole_range_mult`, `country_wormhole_open_speed_mult`.
+`ship_warp_winddown_mult`; прыжковые: `ship_jump_range_add`, `ship_jump_range_mult`, `ship_jump_windup_mult`,
+`ship_jump_winddown_mult`, `ship_jump_flight_speed`; станции червоточин: `ship_wormhole_range_add`, `ship_wormhole_queue_add`. Двигатели и генераторы мода задают свои значения ими
+(`ship_modifier`). Страна: `country_wormhole_range_mult`, `country_wormhole_open_speed_mult`.
 
 ### Числа в текстах
 
-`$FTLO_VAL_<КЛЮЧ_КОМПОНЕНТА>_RANGE$` (`_SPEED`, `_WINDUP`, `_WINDDOWN`, `_INHIBITOR_RADIUS`) и
+`$FTLO_VAL_<КЛЮЧ_КОМПОНЕНТА>_INHIBITOR_RADIUS$` и
 `$FTLO_VAL_DEFINE_<ИМЯ>$` DLL заменяет настоящими значениями; положите в свой yml запасное значение
 для каждого используемого ключа (`FTLO_VAL_...: "?"`).
 

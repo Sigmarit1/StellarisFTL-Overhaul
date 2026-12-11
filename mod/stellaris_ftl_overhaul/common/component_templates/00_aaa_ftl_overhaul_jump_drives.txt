@@ -2,8 +2,9 @@
 # PSI_JUMP_DRIVE_1, BIO_DRIVE_4, BIO_DRIVE_5; 00_biogenesis_utilities.txt BIO_JUMP_DRIVE_1, BIO_PSI_JUMP_DRIVE_1),
 # overridden by key (the first definition of a component key wins, hence the 00_aaa_ name; local @variables repeated).
 # Changes, marked "Stellaris FTL Overhaul": ftl_overhaul_type = jump (StellarisFTL DLL): a jump drive is its own FTL type
-# for every empire - normal moves jump from system to system within ftl_overhaul_range (windup / winddown per jump:
-# JUMP_DRIVE_MOVE_WINDUP / _WINDDOWN x ftl_overhaul_windup / _winddown; instant transit unless ftl_overhaul_speed is set), and the vanilla Jump order (jumpdrive = yes) with the vanilla
+# for every empire - normal moves jump from system to system within the ship's ship_jump_range_add (ship_modifier;
+# windup / winddown per jump: JUMP_DRIVE_MOVE_WINDUP / _WINDDOWN x (1 + ship_jump_windup / winddown_mult); instant
+# transit unless the ship has ship_jump_flight_speed > 0), and the vanilla Jump order (jumpdrive = yes) with the vanilla
 # range / cooldown (JUMP_DRIVE_RANGE / JUMP_DRIVE_COOLDOWN x ship_ftl_jumpdrive_range_mult / ship_jumpdrive_cooldown_mult).
 
 @cost4 = 20
@@ -39,13 +40,10 @@ utility_component_template = {
 
 	ftl = yes
 	jumpdrive = yes
-	# Stellaris FTL Overhaul (read by the DLL): a jump drive; range of its normal moves
+	# Stellaris FTL Overhaul (read by the DLL): a jump drive; range of its normal moves: ship_jump_range_add
 	ftl_overhaul_type = jump
-	ftl_overhaul_range = 100
-	ftl_overhaul_windup = 1.0	# x JUMP_DRIVE_MOVE_WINDUP per jump
-	ftl_overhaul_winddown = 1.0	# x JUMP_DRIVE_MOVE_WINDDOWN per jump
-	# no ftl_overhaul_speed: instant transit (with it: flight at this x the warp speed)
 	ship_modifier = {
+		ship_jump_range_add = 100	# Stellaris FTL Overhaul (StellarisFTL DLL)
 		ship_disengage_opportunities_add = 1
 		ship_windup_mult = -0.7
 	}
@@ -90,11 +88,8 @@ utility_component_template = {
 	jumpdrive = yes
 	# Stellaris FTL Overhaul (read by the DLL)
 	ftl_overhaul_type = jump
-	ftl_overhaul_range = 150
-	ftl_overhaul_windup = 1.0	# x JUMP_DRIVE_MOVE_WINDUP per jump
-	ftl_overhaul_winddown = 1.0	# x JUMP_DRIVE_MOVE_WINDDOWN per jump
-	# no ftl_overhaul_speed: instant transit (with it: flight at this x the warp speed)
 	ship_modifier = {
+		ship_jump_range_add = 150	# Stellaris FTL Overhaul (StellarisFTL DLL)
 		ship_disengage_opportunities_add = 2
 		ship_windup_mult = -0.8
 		ship_ftl_jumpdrive_range_mult = 0.50
@@ -118,10 +113,6 @@ utility_component_template = {
 	jumpdrive = yes
 	# Stellaris FTL Overhaul (read by the DLL)
 	ftl_overhaul_type = jump
-	ftl_overhaul_range = 100
-	ftl_overhaul_windup = 1.0	# x JUMP_DRIVE_MOVE_WINDUP per jump
-	ftl_overhaul_winddown = 1.0	# x JUMP_DRIVE_MOVE_WINDDOWN per jump
-	# no ftl_overhaul_speed: instant transit (with it: flight at this x the warp speed)
 
 	resources = {
 		category = ship_components
@@ -136,6 +127,7 @@ utility_component_template = {
 	}
 
 	ship_modifier = {
+		ship_jump_range_add = 100	# Stellaris FTL Overhaul (StellarisFTL DLL)
 		ship_disengage_opportunities_add = 1
 		ship_windup_mult = -0.6
 	}
@@ -154,10 +146,6 @@ utility_component_template = {
 	jumpdrive = yes
 	# Stellaris FTL Overhaul (read by the DLL)
 	ftl_overhaul_type = jump
-	ftl_overhaul_range = 150
-	ftl_overhaul_windup = 1.0	# x JUMP_DRIVE_MOVE_WINDUP per jump
-	ftl_overhaul_winddown = 1.0	# x JUMP_DRIVE_MOVE_WINDDOWN per jump
-	# no ftl_overhaul_speed: instant transit (with it: flight at this x the warp speed)
 
 	resources = {
 		category = ship_components
@@ -168,6 +156,7 @@ utility_component_template = {
 	}
 
 	ship_modifier = {
+		ship_jump_range_add = 150	# Stellaris FTL Overhaul (StellarisFTL DLL)
 		ship_disengage_opportunities_add = 2
 		ship_windup_mult = -0.7
 	}
@@ -197,11 +186,8 @@ utility_component_template = {
 	jumpdrive = yes
 	# Stellaris FTL Overhaul (read by the DLL)
 	ftl_overhaul_type = jump
-	ftl_overhaul_range = 100
-	ftl_overhaul_windup = 1.0	# x JUMP_DRIVE_MOVE_WINDUP per jump
-	ftl_overhaul_winddown = 1.0	# x JUMP_DRIVE_MOVE_WINDDOWN per jump
-	# no ftl_overhaul_speed: instant transit (with it: flight at this x the warp speed)
 	ship_modifier = {
+		ship_jump_range_add = 100	# Stellaris FTL Overhaul (StellarisFTL DLL)
 		ship_disengage_opportunities_add = 1
 		ship_windup_mult = -0.7
 	}
@@ -244,11 +230,8 @@ utility_component_template = {
 	jumpdrive = yes
 	# Stellaris FTL Overhaul (read by the DLL)
 	ftl_overhaul_type = jump
-	ftl_overhaul_range = 150
-	ftl_overhaul_windup = 1.0	# x JUMP_DRIVE_MOVE_WINDUP per jump
-	ftl_overhaul_winddown = 1.0	# x JUMP_DRIVE_MOVE_WINDDOWN per jump
-	# no ftl_overhaul_speed: instant transit (with it: flight at this x the warp speed)
 	ship_modifier = {
+		ship_jump_range_add = 150	# Stellaris FTL Overhaul (StellarisFTL DLL)
 		ship_disengage_opportunities_add = 2
 		ship_windup_mult = -0.8
 		ship_ftl_jumpdrive_range_mult = 0.50

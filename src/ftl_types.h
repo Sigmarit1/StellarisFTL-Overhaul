@@ -162,7 +162,9 @@ std::vector<ScriptComponentInfo> ScriptComponents();
 std::uint64_t ScriptFieldsVersion();
 
 // Range of the ship's wormhole generator component (fixed point), -1 if it has none.
-std::int64_t ShipWormholeGeneratorRange(std::uintptr_t ship);
+std::int64_t ShipWormholeGeneratorRange(std::uintptr_t ship, bool* pending = nullptr);
+// ship_wormhole_queue_add of a station ship: extra wormholes it opens at once (0 if none)
+int ShipWormholeQueueAdd(std::uintptr_t ship);
 // Largest ftl_overhaul_inhibitor_radius among the ship's components (fixed point), -1 if none.
 std::int64_t ShipInhibitorRadius(std::uintptr_t ship);
 

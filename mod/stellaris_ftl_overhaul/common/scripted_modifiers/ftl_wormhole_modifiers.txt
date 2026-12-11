@@ -17,3 +17,21 @@ country_wormhole_open_speed_mult = {
 	good = yes
 	category = country
 }
+
+# Range of a wormhole generator (the generator components give it in their ship_modifier; the DLL reads it from the
+# station). The game applies it to the station a while after a load; until then WORMHOLE_BASE_RANGE.
+ship_wormhole_range_add = {
+	icon = mod_ship_ftl_jumpdrive_range_mult
+	good = yes
+	category = ship
+}
+
+# Extra wormholes a station opens at the same time (whole number): the station opens WORMHOLE_STATION_QUEUE +
+# this at once; the next fleet waits for the first free one. Give it in a station component's ship_modifier
+# (the generator, a module); the DLL reads it from the station.
+ship_wormhole_queue_add = {
+	icon = mod_ship_ftl_jumpdrive_range_mult
+	good = yes
+	category = ship
+}
+

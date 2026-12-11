@@ -1,6 +1,7 @@
 # StellarisFTL: warp-only ship modifiers. The game does nothing with them by itself;
-# the StellarisFTL DLL reads them from each warp ship:
-#   range    = (drive base range + ship_warp_range_add) x (1 + ship_warp_range_mult)
+# the StellarisFTL DLL reads them from each warp ship. The warp drives give their own values here (their
+# ship_modifier, shown in the component tooltip); other sources add to them:
+#   range    = ship_warp_range_add x (1 + ship_warp_range_mult)
 #   speed    = 0.35 x HYPERDRIVE_INTERSTELLAR_TRAVEL_SPEED x (1 + ship_warp_speed_mult)
 #   windup   = 1.0 x distance x (1 + ship_warp_windup_mult)    micro updates (10 per day)
 #   winddown = 8.0 x distance x (1 + ship_warp_winddown_mult)  micro updates
