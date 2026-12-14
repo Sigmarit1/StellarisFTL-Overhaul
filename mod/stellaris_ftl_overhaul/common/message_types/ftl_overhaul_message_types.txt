@@ -24,3 +24,29 @@ message_type = {
 
 	category = fleets
 }
+
+# a wormhole station lost the access to its system (dismantled next month) / was dismantled
+message_type = {
+	key = "FTL_WORMHOLE_STATION_NO_ACCESS"
+	icon = "GFX_message_emergency_ftl_casualties"
+	icon_frame = 1
+
+	name = "MESSAGE_FTL_WORMHOLE_STATION_NO_ACCESS_TITLE"
+	sound = "notification"
+	ping = "ping_notification_red"
+
+	category = fleets
+}
+
+message_type = {
+	key = "FTL_WORMHOLE_STATION_LOST"
+	icon = "GFX_message_emergency_ftl_casualties"
+	icon_frame = 1
+
+	name = "MESSAGE_FTL_WORMHOLE_STATION_LOST_TITLE"
+	sound = "notification"
+	ping = "ping_notification_red"
+
+	category = fleets
+}
+

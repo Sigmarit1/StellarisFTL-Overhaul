@@ -1,0 +1,23 @@
+# Stellaris FTL Overhaul: values of the term ftl_subject_wormhole_stations (owner = overlord, target = subject). The first
+# value is the default of agreements and presets that do not name the term (no stations in the overlord's systems).
+# Read by the scripted trigger ftl_wormhole_station_access (has_term_value).
+
+ftl_subject_wormhole_stations_no = {
+	term = ftl_subject_wormhole_stations
+	loyalty_change = 0
+	ai_acceptance = {
+		overlord = 0
+		subject = 0
+	}
+}
+
+ftl_subject_wormhole_stations_yes = {
+	term = ftl_subject_wormhole_stations
+	loyalty_change = 5
+	ai_acceptance = {
+		overlord = -5
+		subject = 5
+	}
+	extra_term_text_subject = ftl_subject_wormhole_stations_yes_subject
+	extra_term_text_overlord = ftl_subject_wormhole_stations_yes_overlord
+}

@@ -37,6 +37,12 @@ ftl_wormhole_station = {
 
 	resources = {
 		category = ships
+		# the ship is created free by the megastructure (ftl_wormhole.1); the cost (= the construction site's) only
+		# gives its debris something to scavenge: debris whose design has no cost and no cargo is removed at once
+		# (Debris::IsAlive 0x140e8b150, user report 2026-12-14)
+		cost = {
+			alloys = 150
+		}
 		upkeep = {
 			energy = 1
 		}

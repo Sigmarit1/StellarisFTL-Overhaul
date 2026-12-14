@@ -19,8 +19,17 @@ game — **hyperspace, warp and wormholes** — with their own rules, as in Stel
   wormhole jumps. For warp and wormhole empires the
   hyperlane-based rules (outpost cost, sectors, AI expansion, claims and threats, borders) count jumps
   over hidden warp anchors up to `NEIGHBOR_DISTANCE` apart; sensors spread by distance.
-- Warp and wormhole jumps leave and enter a system at its outer edge, on the side of the other system
-  (wormhole stations: at the station).
+- Warp and wormhole jumps leave and enter a system at its outer edge, on the side of the other system; wormhole
+  fleets leave from and arrive at their own wormhole station when the system has one.
+- **Wormhole stations by access** (as 1.9): in own and unclaimed systems, in enemy systems at war, and in another
+  empire's systems with the trade deal item "Wormhole Station Access", in a federation, as overlord (a subject only by
+  an agreement term) — never through closed borders. Nomads build anywhere, but a station without a wayline pact gives
+  the system owner the Demarcation casus belli, whose victory also removes such stations. A station that loses its
+  access gets a warning and is dismantled a month later (after a war: when the truce ends). The AI asks for and sells
+  this access in trade deals. A destroyed station leaves debris; an outpost in a system with an own station costs as
+  one jump away (define `OUTPOST_STATION_ONE_JUMP`).
+- Fleets that cannot explore (construction ships, science ships without a scientist, fleets without an admiral) do not
+  warp or wormhole into unexplored systems, as in vanilla.
 - The empire selection screen shows the FTL method of each empire (picture, name and description) where the
   origin was; the origin is shown below the government and species panels.
 - Without the hyperdrive technology the hyperlanes are hidden on the galaxy map and their arrows in the system view.
@@ -70,7 +79,7 @@ The mod has two parts and **both** are needed:
 2. **`version.dll`** — the code that changes the game's rules (path finding, jumps, inhibitors). Without it the mod
    does not work.
 
-The DLL works only with its own game version: v0.5 — with **Stellaris 4.6.2** (Windows, 64-bit). On any other version
+The DLL works only with its own game version: v0.6 — with **Stellaris 4.6.2** (Windows, 64-bit). On any other version
 the DLL changes nothing and the game runs as without it — wait for a new version of the mod.
 
 ### Option 1. The mod from the Steam Workshop
@@ -221,6 +230,7 @@ Distances in map units (as the trigger `distance`).
 | `WORMHOLE_FOREIGN_CAPACITY_MULT` | 1.3 | x into a system not owned by the fleet's owner |
 | `WORMHOLE_OPEN_RATE` | 1.3 | capacity a station gathers per micro update (10 per day) |
 | `WORMHOLE_STATION_QUEUE` | 1 | wormholes a station opens at once (+ its `ship_wormhole_queue_add`); 0: no queue |
+| `OUTPOST_STATION_ONE_JUMP` | 1 | 1: an outpost in a system with an own wormhole station costs as one jump away; 0: off |
 | `WARP_SPEED_PERCENT` | 35 | warp flight speed, % of the hyperdrive speed |
 | `WARP_WINDUP_PER_UNIT` | 1 | windup, micro updates per map unit |
 | `WARP_WINDDOWN_PER_UNIT` | 8 | winddown, micro updates per map unit |
@@ -276,8 +286,17 @@ Interactive and is used under its rules for user-made content; it is not covered
   У варп- и червоточинных империй правила «по гиперлиниям» (цена аванпоста, секторы, расширение,
   претензии и угрозы ИИ, границы) считают прыжки по скрытым варп-якорям не дальше `NEIGHBOR_DISTANCE`;
   сенсоры — по расстоянию.
-- Варп- и червоточинные прыжки уходят из системы и входят в неё на внешнем краю, со стороны другой системы
-  (у станции червоточин — у станции).
+- Варп- и червоточинные прыжки уходят из системы и входят в неё на внешнем краю, со стороны другой системы;
+  червоточинные флоты уходят и прибывают у своей станции червоточин, если она есть в системе.
+- **Станции червоточин по доступу** (как в 1.9): в своих и ничьих системах, во вражеских во время войны, в системах
+  другой империи — по пункту торговой сделки «Доступ к станциям червоточин», в федерации, у подданного (подданный у
+  сюзерена — по пункту соглашения); через закрытые границы — никогда. Кочевники строят везде, но станция без
+  маршрутного пакта даёт владельцу системы повод к войне «Демаркация», победа по нему сносит и такие станции. Станция
+  без доступа получает предупреждение и через месяц сносится (после войны — по окончании перемирия). ИИ просит и
+  продаёт этот доступ в торговых сделках. Уничтоженная станция оставляет обломки; аванпост в системе со своей станцией
+  стоит как за один прыжок (define `OUTPOST_STATION_ONE_JUMP`).
+- Флоты, которые не могут исследовать (строители, научные без учёного, флоты без адмирала), не уходят варпом и
+  червоточинами в неисследованные системы, как в ванили.
 - В окне выбора империи на месте происхождения показан способ FTL империи (картинка, название, описание);
   происхождение — под панелями правительства и вида.
 - Без технологии гипердвигателя гиперлинии скрыты на карте галактики, а их стрелки — в виде системы.
@@ -326,7 +345,7 @@ Interactive and is used under its rules for user-made content; it is not covered
 1. **Скриптовый мод** `stellaris_ftl_overhaul` — технологии, компоненты, здания, тексты.
 2. **`version.dll`** — код, который меняет правила игры (поиск пути, прыжки, подавители). Без него мод не работает.
 
-DLL работает только со своей версией игры: v0.5 — со **Stellaris 4.6.2** (Windows, 64 бит). На другой версии DLL
+DLL работает только со своей версией игры: v0.6 — со **Stellaris 4.6.2** (Windows, 64 бит). На другой версии DLL
 ничего не меняет, игра идёт как без неё — нужно дождаться новой версии мода.
 
 ### Вариант 1. Мод из мастерской Steam
@@ -463,6 +482,7 @@ DLL добавляет свои скриптовые ключи; без DLL иг
 | `WORMHOLE_FOREIGN_CAPACITY_MULT` | 1.3 | × в систему не своей страны |
 | `WORMHOLE_OPEN_RATE` | 1.3 | ёмкость, которую станция набирает за микрообновление (10 в день) |
 | `WORMHOLE_STATION_QUEUE` | 1 | сколько червоточин станция открывает одновременно (+ её `ship_wormhole_queue_add`); 0 — без очереди |
+| `OUTPOST_STATION_ONE_JUMP` | 1 | 1 — аванпост в системе со своей станцией червоточин стоит как за один прыжок; 0 — выключено |
 | `WARP_SPEED_PERCENT` | 35 | скорость варп-полёта, % от скорости гипера |
 | `WARP_WINDUP_PER_UNIT` | 1 | разгон, микрообновлений на единицу расстояния |
 | `WARP_WINDDOWN_PER_UNIT` | 8 | торможение, микрообновлений на единицу расстояния |

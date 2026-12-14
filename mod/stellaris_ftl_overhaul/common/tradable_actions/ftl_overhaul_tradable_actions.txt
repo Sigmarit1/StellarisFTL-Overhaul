@@ -1,0 +1,84 @@
+# Stellaris FTL Overhaul: trade deal "Wormhole Station Access" (1.9 TRADE_ITEM_WORMHOLE_STATION_ACCESS). The giver (ROOT,
+# the territory owner) lets the receiver (FROM) build and keep wormhole stations in its systems for the length of the
+# deal (scripted trigger ftl_wormhole_station_access: country flag ftl_wormhole_access@<giver> on the receiver). Ends
+# when the giver closes its borders to the receiver.
+
+trade_action_ftl_wormhole_access = {
+	fire_and_forget = no
+
+	potential = {
+		is_country_type = default
+		FROM = {
+			is_country_type = default
+			has_technology = tech_wormhole_generation_1
+		}
+		NOT = {
+			is_action_active = {
+				action = trade_action_ftl_wormhole_access
+				with_country = FROM
+			}
+		}
+		# Only where the deal adds something (the DLL also uses this potential before an AI asks for access):
+		# nomads build anywhere; war, federation and overlord already give access; closed borders forbid it.
+		FROM = {
+			is_nomadic = no
+			NOT = { has_country_flag = ftl_wormhole_access@prev }
+		}
+		NOT = { is_at_war_with = FROM }
+		NOT = { is_in_federation_with = FROM }
+		NOT = { has_overlord = FROM }
+		NOT = { has_closed_borders = FROM }
+	}
+
+	possible = {
+		custom_tooltip = {
+			fail_text = ftl_wormhole_access_closed_borders
+			NOT = { has_closed_borders = FROM }
+		}
+	}
+
+	active = {
+		NOT = { has_closed_borders = FROM }
+	}
+
+	on_traded_effect = {
+		custom_tooltip = ftl_wormhole_access_tt
+		hidden_effect = {
+			FROM = { set_country_flag = ftl_wormhole_access@ROOT }
+		}
+	}
+
+	on_deal_ended_sender_effect = {
+		if = {
+			limit = { exists = FROM }
+			FROM = { remove_country_flag = ftl_wormhole_access@ROOT }
+		}
+	}
+
+	# 1.9: TRADE_VALUE_WORMHOLE_ACCESS = 0.1 per system of the giver, at most 1 (per year of the deal)
+	ai_weight = {
+		weight = value:ftl_ai_wormhole_access_cost
+	}
+
+	# friends give it more readily (shown in the acceptance tooltip)
+	ai_acceptance = {
+		modifier = {
+			add = 10
+			has_embassy = FROM
+			desc = FTL_WORMHOLE_ACCESS_EMBASSY
+		}
+		modifier = {
+			add = 15
+			OR = {
+				has_defensive_pact = FROM
+				has_non_aggression_pact = FROM
+			}
+			desc = FTL_WORMHOLE_ACCESS_PACT
+		}
+		modifier = {
+			subtract = 20
+			is_rival = FROM
+			desc = FTL_WORMHOLE_ACCESS_RIVAL
+		}
+	}
+}

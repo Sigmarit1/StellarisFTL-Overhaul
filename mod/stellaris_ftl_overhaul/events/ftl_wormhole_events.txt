@@ -44,3 +44,67 @@ country_event = {
 		remove_megastructure = from
 	}
 }
+
+# Stations without access (user decision 2026-12-11, as 1.9 WORMHOLE_CLOSED_NO_ACCESS): monthly, every station of the
+# country whose system it may not keep (ftl_wormhole_station_keep: access or a truce with the owner) gets a warning and
+# the fleet flag ftl_wormhole_no_access; still without access a month later it is dismantled (destroyed; the DLL removes
+# its bypass). Access back in time: the flag is removed.
+country_event = {
+	id = ftl_wormhole.10
+	hide_window = yes
+	is_triggered_only = yes
+
+	trigger = {
+		any_owned_fleet = { has_fleet_flag = ftl_wormhole_station }
+	}
+
+	immediate = {
+		every_owned_fleet = {
+			limit = { has_fleet_flag = ftl_wormhole_station }
+			if = {
+				limit = {
+					solar_system = { ftl_wormhole_station_keep = { COUNTRY = root } }
+				}
+				remove_fleet_flag = ftl_wormhole_no_access
+			}
+			else_if = {
+				limit = { has_fleet_flag = ftl_wormhole_no_access }
+				solar_system = { save_event_target_as = ftl_ws_lost_system }
+				root = {
+					create_message = {
+						type = FTL_WORMHOLE_STATION_LOST
+						localization = MESSAGE_FTL_WORMHOLE_STATION_LOST_DESC
+						days = 30
+						target = event_target:ftl_ws_lost_system
+						variable = {
+							type = name
+							localization = SYSTEM
+							scope = event_target:ftl_ws_lost_system
+						}
+					}
+				}
+				log = "FTL_WORMHOLE: station of [Root.GetName] in [event_target:ftl_ws_lost_system.GetName] dismantled (no access)"
+				destroy_fleet = this
+			}
+			else = {
+				set_fleet_flag = ftl_wormhole_no_access
+				solar_system = { save_event_target_as = ftl_ws_lost_system }
+				root = {
+					create_message = {
+						type = FTL_WORMHOLE_STATION_NO_ACCESS
+						localization = MESSAGE_FTL_WORMHOLE_STATION_NO_ACCESS_DESC
+						days = 30
+						target = event_target:ftl_ws_lost_system
+						variable = {
+							type = name
+							localization = SYSTEM
+							scope = event_target:ftl_ws_lost_system
+						}
+					}
+				}
+				log = "FTL_WORMHOLE: station of [Root.GetName] in [event_target:ftl_ws_lost_system.GetName] has no access: dismantled next month"
+			}
+		}
+	}
+}
+

@@ -303,3 +303,43 @@ ftl_system_has_fortress = {
 	}
 }
 
+# System scope: COUNTRY may build (and keep) a wormhole station here (1.9 rules, user decision 2026-12-11): the system is
+# unclaimed or COUNTRY's; COUNTRY is nomadic (anywhere; a station without a wayline pact gives the owner the
+# Demarcation casus belli); at war with the owner; or the owner has no closed borders to COUNTRY and gave it the trade
+# deal "Wormhole Station Access" (country flag ftl_wormhole_access@<owner>), is in a federation with it, is its
+# subject, or is its overlord and allows it in the subject agreement (term ftl_subject_wormhole_stations).
+ftl_wormhole_station_access = {
+	OR = {
+		NOT = { exists = owner }
+		is_owned_by = $COUNTRY$
+		$COUNTRY$ = { is_nomadic = yes }
+		owner = { is_at_war_with = $COUNTRY$ }
+		owner = {
+			NOT = { has_closed_borders = $COUNTRY$ }
+			OR = {
+				$COUNTRY$ = { has_country_flag = ftl_wormhole_access@prev }
+				is_in_federation_with = $COUNTRY$
+				has_overlord = $COUNTRY$	# the overlord builds in its subject's systems
+				$COUNTRY$ = {				# a subject in its overlord's systems: only with the agreement term
+					has_overlord = prev
+					any_agreement = {
+						has_term_value = {
+							term = ftl_subject_wormhole_stations
+							value = ftl_subject_wormhole_stations_yes
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+# System scope: COUNTRY may keep its wormhole station here - the building access, or a truce with the owner (a station
+# built in an enemy system during a war stays until the truce ends).
+ftl_wormhole_station_keep = {
+	OR = {
+		ftl_wormhole_station_access = { COUNTRY = $COUNTRY$ }
+		owner = { has_truce = $COUNTRY$ }
+	}
+}
+

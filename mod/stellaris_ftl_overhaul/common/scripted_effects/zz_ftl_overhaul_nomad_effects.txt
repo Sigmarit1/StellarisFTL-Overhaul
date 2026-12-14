@@ -1,0 +1,208 @@
+# Stellaris FTL Overhaul: vanilla expel_nomads_destroy_waystation_effect / _and_take_stockpile_effect (Demarcation war goals,
+# 4.6.2 common/scripted_effects/nomads_effects.txt), overridden by key (zz_: the last definition wins). Changed: they also
+# dismantle the expelled nomads' wormhole stations in the system owner's space. Everything else as in vanilla.
+
+expel_nomads_destroy_waystation_effect = {
+	save_event_target_as = system_owner
+	# Stellaris FTL Overhaul: the expelled nomads' wormhole stations in our space are dismantled too
+	every_system_within_border = {
+		limit = {
+			any_fleet_in_system = {
+				has_fleet_flag = ftl_wormhole_station
+				owner? = { is_same_value = event_target:defender }
+			}
+		}
+		every_fleet_in_system = {
+			limit = {
+				has_fleet_flag = ftl_wormhole_station
+				owner? = { is_same_value = event_target:defender }
+			}
+			destroy_fleet = this
+		}
+	}
+	every_system_within_border = {
+		limit = {
+			any_fleet_in_system = {
+				is_waystation_ship = yes
+				owner? = {
+					is_same_value = event_target:defender
+				}
+			}
+		}
+		every_fleet_in_system = {
+			limit = {
+				is_waystation_ship = yes
+				owner? = {
+					is_same_value = event_target:defender
+				}
+			}
+			destroy_fleet = this
+		}
+	}
+	# Safety net (lowest priority): an unclaimed bordering system.
+	random_system_within_border = {
+		limit = {
+			is_on_border = yes
+			any_neighbor_system = { has_owner = no }
+		}
+		random_neighbor_system = {
+			limit = { has_owner = no }
+			save_event_target_as = expulsion_system
+		}
+	}
+	# Preferred: a bordering system whose owner still admits the expelled empire. Overrides the safety net when one exists.
+	# Exclude owners at war with us: they grant fleet access by default, but the impending truce would trap the fleets there.
+	random_system_within_border = {
+		limit = {
+			is_on_border = yes
+			any_neighbor_system = {
+				has_owner = yes
+				has_access_fleet = event_target:defender
+				owner = { NOT = { is_at_war_with = event_target:defender } }
+			}
+		}
+		random_neighbor_system = {
+			limit = {
+				has_owner = yes
+				has_access_fleet = event_target:defender
+				owner = { NOT = { is_at_war_with = event_target:defender } }
+			}
+			save_event_target_as = expulsion_system
+		}
+	}
+	every_system_within_border = {
+		limit = {
+			any_fleet_in_system = {
+				owner? = {
+					is_same_value = event_target:defender
+				}
+				is_expellable_nomad_fleet = yes
+			}
+		}
+		every_fleet_in_system = {
+			limit = {
+				owner? = {
+					is_same_value = event_target:defender
+				}
+				is_expellable_nomad_fleet = yes
+			}
+			# Stop the fleet first so the relocation settles it into orbit instead of letting it resume its old course.
+			clear_orders = yes
+			set_location = {
+				target = event_target:expulsion_system
+			}
+		}
+	}
+	event_target:defender = {
+		set_timed_country_flag = {
+			flag = expelled_from_@event_target:system_owner
+			years = 10 		# This should match the TRUCE_YEARS define
+		}
+	}
+}
+
+expel_nomads_destroy_waystation_and_take_stockpile_effect = {
+	save_event_target_as = system_owner
+	# Stellaris FTL Overhaul: the expelled nomads' wormhole stations in our space are dismantled too
+	every_system_within_border = {
+		limit = {
+			any_fleet_in_system = {
+				has_fleet_flag = ftl_wormhole_station
+				owner? = { is_same_value = event_target:defender }
+			}
+		}
+		every_fleet_in_system = {
+			limit = {
+				has_fleet_flag = ftl_wormhole_station
+				owner? = { is_same_value = event_target:defender }
+			}
+			destroy_fleet = this
+		}
+	}
+	every_system_within_border = {
+		limit = {
+			any_fleet_in_system = {
+				is_waystation_ship = yes
+				owner? = {
+					is_same_value = event_target:defender
+				}
+			}
+		}
+		every_fleet_in_system = {
+			limit = {
+				is_waystation_ship = yes
+				owner? = {
+					is_same_value = event_target:defender
+				}
+			}
+			starbase? = {
+				ship? = {
+					transfer_resource_stockpile = {
+						target = event_target:system_owner
+					}
+				}
+			}
+			destroy_fleet = this
+		}
+	}
+	# Safety net (lowest priority): an unclaimed bordering system.
+	random_system_within_border = {
+		limit = {
+			is_on_border = yes
+			any_neighbor_system = { has_owner = no }
+		}
+		random_neighbor_system = {
+			limit = { has_owner = no }
+			save_event_target_as = expulsion_system
+			set_star_flag = expulsion_system
+		}
+	}
+	# Preferred: a bordering system whose owner still admits the expelled empire. Overrides the safety net when one exists.
+	# Exclude owners at war with us: they grant fleet access by default, but the impending truce would trap the fleets there.
+	random_system_within_border = {
+		limit = {
+			is_on_border = yes
+			any_neighbor_system = {
+				has_owner = yes
+				has_access_fleet = event_target:defender
+				owner = { NOT = { is_at_war_with = event_target:defender } }
+			}
+		}
+		random_neighbor_system = {
+			limit = {
+				has_owner = yes
+				has_access_fleet = event_target:defender
+				owner = { NOT = { is_at_war_with = event_target:defender } }
+			}
+			save_event_target_as = expulsion_system
+			set_star_flag = expulsion_system
+		}
+	}
+	every_system_within_border = {
+		limit = {
+			any_fleet_in_system = {
+				owner? = {
+					is_same_value = event_target:defender
+				}
+				is_expellable_nomad_fleet = yes
+			}
+		}
+		every_fleet_in_system = {
+			limit = {
+				owner? = {
+					is_same_value = event_target:defender
+				}
+				is_expellable_nomad_fleet = yes
+			}
+			# Stop the fleet first so the relocation settles it into orbit instead of letting it resume its old course.
+			clear_orders = yes
+			set_location = event_target:expulsion_system
+		}
+	}
+	event_target:defender = {
+		set_timed_country_flag = {
+			flag = expelled_from_@event_target:system_owner
+			years = 10 		# This should match the TRUCE_YEARS define
+		}
+	}
+}

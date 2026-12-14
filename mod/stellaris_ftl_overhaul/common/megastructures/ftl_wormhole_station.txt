@@ -1,5 +1,6 @@
 # Stellaris FTL Overhaul: construction site of the wormhole station (1.9). Free placement outside
-# the gravity well, one per system, in own or unclaimed systems. A separate order button in the
+# the gravity well, one per system, where the country has access (ftl_wormhole_station_access: own / unclaimed, war,
+# the trade deal "Wormhole Station Access", federation, overlord / subject, no closed borders; nomads anywhere). A separate order button in the
 # construction ship's orders (order_icon). When it is finished, events/ftl_wormhole_events.txt
 # replaces it with the station itself: an immobile ship that owns the wormhole bypass
 # (ship_sizes/ftl_wormhole_station.txt). Model: the 1.9 wormhole station (mammalian; still in 4.6.1).
@@ -44,11 +45,8 @@ ftl_wormhole_station = {
 
 	possible = {
 		custom_tooltip = {
-			fail_text = "ftl_requires_own_or_unowned_system"
-			OR = {
-				is_inside_border = from
-				NOT = { exists = owner }
-			}
+			fail_text = "ftl_requires_wormhole_station_access"
+			ftl_wormhole_station_access = { COUNTRY = from }
 		}
 		custom_tooltip = {
 			fail_text = "ftl_requires_no_wormhole_station"
@@ -143,6 +141,51 @@ ftl_wormhole_station = {
 		modifier = {
 			factor = 3
 			is_owned_by = from
+		}
+		# systems with own colonies (user request 2026-12-13): more for a sector or the empire capital
+		modifier = {
+			factor = 2
+			any_system_planet = {
+				is_owned_by = root.from
+				is_colony = yes
+			}
+		}
+		modifier = {
+			factor = 2
+			any_system_planet = {
+				is_owned_by = root.from
+				is_colony = yes
+				OR = {
+					is_sector_capital = yes
+					is_capital = yes
+				}
+			}
+		}
+		# another country's system in peace (access by deal, federation, overlord / subject): own and unclaimed ones first
+		modifier = {
+			factor = 0.5
+			exists = owner
+			NOT = { is_owned_by = from }
+			owner = { NOT = { is_at_war_with = root.from } }
+		}
+		# nomads in another country's system without a wayline pact / access deal: a Demarcation casus belli - rarely
+		modifier = {
+			factor = 0.2
+			from = { is_nomadic = yes }
+			exists = owner
+			NOT = { is_owned_by = from }
+			owner = {
+				NOT = { is_at_war_with = root.from }
+				NOT = { has_waystation_pact = root.from }
+				NOT = { root.from = { has_country_flag = ftl_wormhole_access@prev } }
+			}
+		}
+		# an enemy system whose starbase still stands: the construction ship and the station would be under its guns
+		modifier = {
+			factor = 0.3
+			exists = owner
+			owner = { is_at_war_with = root.from }
+			exists = starbase
 		}
 		modifier = {
 			factor = 1.5

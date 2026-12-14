@@ -1,0 +1,65 @@
+# Stellaris FTL Overhaul: vanilla cb_expel_nomads (Demarcation, 4.6.2 common/casus_belli/07_nomads_casus_belli.txt),
+# overridden by key (zz_: the last definition wins). Changed: also valid while the nomads keep a wormhole station in our
+# space (no wayline pact - the potential - and no Wormhole Station Access deal from us). Everything else as in vanilla.
+
+cb_expel_nomads = {
+	show_in_diplomacy = yes
+	show_notification = yes
+	potential = {
+		is_country_type = default
+		from = { is_nomadic = yes }
+		is_nomadic = no
+		NOT = {
+			benefits_from_waystation_network = {
+				NOMAD = from
+				SYSTEM_OWNER = root
+			}
+		}
+		NOT = {
+    		any_country = {
+        		has_waystation_pact = root
+        		has_waystation_pact = from
+    		}
+		}
+	}
+	is_valid = {
+		OR = {
+			# Stellaris FTL Overhaul: a wormhole station of the nomads in our space (user decision 2026-12-11; nomads build
+			# them anywhere - without a wayline pact, or a Wormhole Station Access deal, it is a casus belli)
+			from = {
+				any_owned_fleet = {
+					has_fleet_flag = ftl_wormhole_station
+					solar_system = { is_owned_by = root }
+				}
+				NOT = { has_country_flag = ftl_wormhole_access@root }
+			}
+			from = {
+				any_owned_nonprimary_starbase = {
+					space_owner? = {
+						is_same_value = root
+					}
+				}
+			}
+			AND = {
+				has_closed_borders = from
+				OR = {
+					any_system_within_border = {
+						any_fleet_in_system = {
+							is_owned_by = from
+						}
+					}
+					has_country_flag = nomad_trespassing@from
+				}
+			}
+		}
+	}
+	proxy_war_resources = {
+		category = proxy_war
+		cost = {
+			influence = 100
+		}
+	}
+	on_proxy_war_start = {
+		pay_proxy_war_additional_resources = { VALUE = -25 }
+	}
+}

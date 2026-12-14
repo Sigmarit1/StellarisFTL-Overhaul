@@ -1,0 +1,5 @@
+# Stellaris FTL Overhaul: subject agreement term - may the subject build wormhole stations in the overlord's systems
+# (user decision 2026-12-11). The overlord may always build them in the subject's systems.
+ftl_subject_wormhole_stations = {
+	term_type = discrete
+}

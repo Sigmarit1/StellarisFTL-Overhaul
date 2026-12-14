@@ -874,6 +874,8 @@ std::uintptr_t g_ui_last_fleet = 0;
 std::uint32_t g_ui_last_to = 0xffffffffu;
 bool g_ui_last_failed = false;
 
+thread_local std::uintptr_t t_search_params = 0;  // PathParams of the fleet search running on this thread (0 = none)
+
 template <int I>
 std::uintptr_t __fastcall HookSearch(std::uintptr_t a1, std::uintptr_t a2, std::uintptr_t a3,
                                      std::uintptr_t a4, std::uintptr_t params, std::uintptr_t a6,
@@ -928,7 +930,10 @@ std::uintptr_t __fastcall HookSearch(std::uintptr_t a1, std::uintptr_t a2, std::
             day_cacheable = true;
         }
     }
+    const std::uintptr_t saved_params = t_search_params;
+    t_search_params = match ? params : 0;
     const std::uintptr_t r = g_orig_search[I](a1, a2, a3, a4, params, a6, a7, a8);
+    t_search_params = saved_params;
     if (day_cacheable) {
         g_day_cache_misses.fetch_add(1, std::memory_order_relaxed);
         DayCachePut(day_key, a1, a4);
@@ -1534,6 +1539,73 @@ int JumpTriggerFilter(std::uintptr_t tls, const Rules& rules, std::uint32_t from
     return SafeWriteKeptExits(tls, keep, n, times);
 }
 
+// ---- Exploration limits for warp / wormhole fleets (LIMITED_EXPLORATION, CAN_TRAVEL_BETWEEN_UNEXPLORED_SYSTEMS) ----
+// The game checks them only on hyperlane edges (4.6.2 0x140f81960(from, to, params), called from the edge check
+// 0x140f89580 for lanes; bypass edges only check the bypass knowledge). For warp / wormhole fleets the exits of the
+// mod's FTL classes get the same rule (PathParams + 0x08 country, + 0x10 start system, + 0x1c flags: bit 0 the fleet
+// may explore (science ship with a scientist / fleet with a commander), bit 4 CAN_TRAVEL_BETWEEN_UNEXPLORED_SYSTEMS,
+// bit 5 no exploration limit): refused unless the edge leads into the start, if the country (no type flag
+// +0x2f28 -> +0x80 bit 49) has not visited the from system (0x140824380), or the target while the fleet may not
+// explore; or both systems are unexplored (0x140824300) and travelling between them is not allowed.
+using SysCheckFn = bool(__fastcall*)(std::uintptr_t country, std::uintptr_t system);
+SysCheckFn g_sys_visited = nullptr;     // 0x140824380
+SysCheckFn g_sys_unexplored = nullptr;  // 0x140824300
+// Fleet::CanExplore (0x140da4650: science ship with a scientist / fleet with a commander). PathParams bit 0 is set for
+// every fleet of a regular country (its type has no exploration limit flag), so the game limits the moves step by step
+// (0x140e20c40: FLEET_NO_PATH_MUST_EXPLORE) - on hyperlane steps only; here the fleet itself is asked.
+using FleetCanExploreFn = bool(__fastcall*)(std::uintptr_t fleet);
+FleetCanExploreFn g_fleet_can_explore = nullptr;
+std::atomic<long long> g_explore_refused{0};
+
+bool SafeExploreEdgeOk(std::uintptr_t params, std::uintptr_t from, std::uintptr_t to) {
+    __try {
+        if (to == *reinterpret_cast<const std::uintptr_t*>(params + 0x10)) return true;
+        const std::uintptr_t country = *reinterpret_cast<const std::uintptr_t*>(params + 8);
+        if (country == 0) return true;
+        const std::uintptr_t ct = *reinterpret_cast<const std::uintptr_t*>(country + 0x2f28);
+        if (ct != 0 && ((*reinterpret_cast<const std::uint64_t*>(ct + 0x80) >> 49) & 1) != 0) return true;
+        const std::uint32_t flags = *reinterpret_cast<const std::uint32_t*>(params + 0x1c);
+        const std::uintptr_t fleet = *reinterpret_cast<const std::uintptr_t*>(params);
+        const bool may_explore = (flags & 1) != 0 && (fleet == 0 || g_fleet_can_explore == nullptr || g_fleet_can_explore(fleet));
+        if ((flags & 0x20) == 0) {
+            if (!g_sys_visited(country, from)) return false;
+            if (!may_explore && !g_sys_visited(country, to)) return false;
+        }
+        // the game's step check (0x140e20c40, FLEET_NO_PATH_MUST_EXPLORE): a fleet that may not explore never enters an
+        // unexplored system - also one the country "may visit" (0x140824380 is true for some unexplored systems)
+        if (!may_explore && g_sys_unexplored(country, to)) return false;
+        if ((flags & 0x10) == 0 && !may_explore && g_sys_unexplored(country, from) && g_sys_unexplored(country, to)) return false;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return true;
+    }
+}
+
+int ExplorationFilter(std::uintptr_t tls, std::uintptr_t params, std::uintptr_t from_system, ExitTimes* times) {
+    if (params == 0 || g_sys_visited == nullptr || g_sys_unexplored == nullptr || from_system == 0) return 0;
+    constexpr int kMax = 4096;
+    static thread_local std::uint32_t ids[kMax];
+    static thread_local bool keep[kMax];
+    const int n = SafeReadExits(tls, ids, kMax);
+    if (n <= 0) return 0;
+    int refused = 0;
+    for (int i = 0; i < n; ++i) {
+        keep[i] = true;
+        const std::uintptr_t b = game::BypassFromId(ids[i]);
+        if (b == 0) continue;
+        const types::BypassClass cls = types::ClassifyBypassType(game::BypassType(b));
+        if (cls == types::BypassClass::kVanilla || cls == types::BypassClass::kHyperRelay) continue;  // as the game
+        const std::uint32_t target = cls == types::BypassClass::kWormholeStation ? BypassOwnerSystemId(b) : game::BypassSystemId(b);
+        const std::uintptr_t to = game::SystemFromId(target);
+        if (to == 0 || to == from_system) continue;
+        keep[i] = SafeExploreEdgeOk(params, from_system, to);
+        if (!keep[i]) ++refused;
+    }
+    if (refused == 0) return 0;
+    g_explore_refused.fetch_add(refused, std::memory_order_relaxed);
+    return SafeWriteKeptExits(tls, keep, n, times);
+}
+
 int BypassTypeTriggerFilter(std::uintptr_t tls, std::uint32_t from_system, std::uint32_t country_id, std::uint32_t fleet_id,
                             ExitTimes* times) {
     if (g_bt_count.load(std::memory_order_relaxed) == 0) return 0;
@@ -1953,6 +2025,10 @@ void __fastcall HookBuildBypassExits(std::uintptr_t system) {
         const int refused = BypassTypeTriggerFilter(tls, t_from_system, rules.country_id, rules.fleet_id, &t_exit_times);
         if (refused > 0) removed = (removed > 0 ? removed : 0) + refused;
     }
+    if (rules.ftl != Ftl::kHyper && t_search_params != 0) {
+        const int refused = ExplorationFilter(tls, t_search_params, system, &t_exit_times);
+        if (refused > 0) removed = (removed > 0 ? removed : 0) + refused;
+    }
     if (removed > 0) {
         g_exits_removed.fetch_add(removed, std::memory_order_relaxed);
     } else if (removed < 0 && g_log_filter.fetch_add(1) < 20) {
@@ -2282,6 +2358,22 @@ bool SafeRunMoveShips(std::uint32_t country, const std::uint32_t* ids, int n) {
     return done;
 }
 
+// Upgrade orders (trigger is_upgrading, evaluate 0x141b60cf0): the fleet's current order (fleet + 0x2c8) has type
+// (+ 0x18) 0x2fc2 or 0x3a9c (read from the trigger's code). A fleet on its way to or at the starbase for an upgrade is
+// not split: its ships are upgraded one by one and are mixed meanwhile (user report 2026-12-12: the split took the
+// upgraded ships away and the upgrade stopped).
+std::uint32_t g_upgrade_order_off = 0;
+int g_upgrade_order_a = -1, g_upgrade_order_b = -1;
+std::atomic<long long> g_split_skipped_upgrade{0};
+
+bool FleetIsUpgrading(std::uintptr_t fleet) {
+    if (g_upgrade_order_off == 0) return false;
+    const std::uintptr_t order = SafeReadPtr(fleet + g_upgrade_order_off);
+    if (order == 0) return false;
+    const int type = static_cast<int>(SafeReadPtr(order + 0x18) & 0xffffffffu);
+    return type == g_upgrade_order_a || type == g_upgrade_order_b;
+}
+
 void SplitMixedFleets() {
     if (g_move_ships_ctor == nullptr) return;
     const std::uintptr_t table = game::FleetTableVar();
@@ -2302,6 +2394,10 @@ void SplitMixedFleets() {
         }
         if (other.empty()) continue;
         if ((SafeReadPtr(fleet + 0x690) & 0xffffffffu) == 4) continue;  // in FTL: next day
+        if (FleetIsUpgrading(fleet)) {  // upgrade: after it
+            g_split_skipped_upgrade.fetch_add(1, std::memory_order_relaxed);
+            continue;
+        }
         const auto country = static_cast<std::uint32_t>(SafeReadPtr(fleet + 0x448) & 0xffffffffu);
         const bool ok = SafeRunMoveShips(country, other.data(), static_cast<int>(other.size()));
         if (ok) g_fleets_split.fetch_add(1, std::memory_order_relaxed);
@@ -3328,6 +3424,239 @@ std::int64_t OwnerMaxStationRange(std::uint32_t country_id) {
     ReleaseSRWLockShared(&g_sr_lock);
     return best;
 }
+
+// ---- AI: ask for the trade deal "Wormhole Station Access" (user decision 2026-12-11) ----
+// The AI composes a trade deal proposal (AI::Diplomacy::TryAction 0x140c9e5c0, type action_offer_trade_deal) through
+// three fillers, the first that returns true wins: wars 0x140ca32f0, samples 0x140ca1c00, resources 0x140ca2600; no
+// filler ever adds a tradable action. The first filler is hooked: for a wormhole AI (flag ftl_type_wormhole) whose
+// stations reach a system of the other country, the deal gets trade_action_ftl_wormhole_access on the other side (it
+// gives, the AI receives) if its potential holds (0x14088d000(action, giver, receiver)), the minimum length
+// (deal + 0x249, MIN_TRADE_DEAL_LENGTH_YEARS) and the AI's payment (Deal::BalanceWithResources 0x140bb1910(deal,
+// stockpile %, income %), fixed point; the LEAVE_WAR_* defines 1.0 / 0.75). The game then checks the deal and the
+// other side's acceptance and sends it. Deal: + 0x18 side A (country id + 0x20 of the deal), + 0x130 side B (+ 0x138);
+// side + 0xa0 tradable actions (CPdxArray: + 0x08 data, + 0x14 count). Tradable action database *0x1433573f0: + 0x58
+// items, + 0x64 count, item key string + 0x20 (length + 0x30, capacity + 0x38).
+using AiFillFn = bool(__fastcall*)(std::uintptr_t deal);
+using ActionPotentialFn = bool(__fastcall*)(std::uintptr_t action, std::uint32_t giver, std::uint32_t receiver);
+using PtrPushFn = void(__fastcall*)(std::uintptr_t vec, std::uintptr_t* elem);
+using DealBalanceFn = bool(__fastcall*)(std::uintptr_t deal, std::int64_t stockpile, std::int64_t income);
+AiFillFn g_orig_ai_fill_war = nullptr;
+ActionPotentialFn g_action_potential = nullptr;
+PtrPushFn g_ptr_push = nullptr;
+DealBalanceFn g_deal_balance = nullptr;
+std::uintptr_t g_tradable_db_var = 0;
+std::atomic<std::uintptr_t> g_wh_access_action{0};
+std::atomic<long long> g_ai_access_asked{0}, g_ai_access_unpaid{0};
+bool CountryIsWormholeFtl(std::uintptr_t country);  // flag ftl_type_wormhole, defined in the sensors section
+
+std::uintptr_t SafeFindTradableAction(const char* key) {
+    __try {
+        const std::uintptr_t db = *reinterpret_cast<const std::uintptr_t*>(g_tradable_db_var);
+        if (db == 0) return 0;
+        const std::uintptr_t items = *reinterpret_cast<const std::uintptr_t*>(db + 0x58);
+        const int n = *reinterpret_cast<const int*>(db + 0x64);
+        const std::size_t klen = std::strlen(key);
+        for (int i = 0; i < n && i < 4096 && items != 0; ++i) {
+            const std::uintptr_t it = *reinterpret_cast<const std::uintptr_t*>(items + static_cast<std::uintptr_t>(i) * 8);
+            if (it == 0 || *reinterpret_cast<const std::uint8_t*>(it + 0x71) != 0) continue;
+            const auto len = *reinterpret_cast<const std::uint64_t*>(it + 0x30);
+            const auto cap = *reinterpret_cast<const std::uint64_t*>(it + 0x38);
+            const char* s = cap > 15 ? *reinterpret_cast<const char* const*>(it + 0x20) : reinterpret_cast<const char*>(it + 0x20);
+            if (len == klen && s != nullptr && std::memcmp(s, key, klen) == 0) return it;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    return 0;
+}
+
+// Systems of `other` that the AI's own stations reach (straight distance within the station's range), up to `cap`.
+int AiStationsReachCount(std::uint32_t ai, std::uintptr_t other, int cap) {
+    std::vector<std::pair<game::Pos, std::int64_t>> stations;
+    EnsureStations();
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> ids;  // system, bypass
+    AcquireSRWLockShared(&g_st_lock);
+    for (const auto& kv : g_st_by_system) {
+        for (std::uint32_t id : kv.second) ids.emplace_back(kv.first, id);
+    }
+    ReleaseSRWLockShared(&g_st_lock);
+    for (const auto& e : ids) {
+        const std::uintptr_t b = game::BypassFromId(e.second);
+        if (b == 0 || StationOwnerId(b) != ai) continue;
+        game::Pos p{};
+        if (game::SystemPositionById(e.first, &p)) stations.emplace_back(p, StationRange(e.second));
+    }
+    if (stations.empty()) return 0;
+    int found = 0;
+    const int n = static_cast<int>(SafeReadPtr(other + 0x3394) & 0xffffffffu);
+    const std::uintptr_t sys = SafeReadPtr(other + 0x3388);
+    for (int i = 0; i < n && i < 4096 && sys != 0 && found < cap; ++i) {
+        game::Pos q{};
+        if (!game::SystemPositionById(static_cast<std::uint32_t>(SafeReadPtr(sys + static_cast<std::uintptr_t>(i) * 4) & 0xffffffffu), &q)) continue;
+        for (const auto& s : stations) {
+            const std::int64_t dx = q.x - s.first.x, dy = q.y - s.first.y;
+            if (dx * dx + dy * dy <= s.second * s.second) {
+                ++found;
+                break;
+            }
+        }
+    }
+    return found;
+}
+bool AiStationsReachCountry(std::uint32_t ai, std::uintptr_t other) { return AiStationsReachCount(ai, other, 1) > 0; }
+
+// Deal::Side::Value 0x1406fe010(side, receiver country, giver country, years, giver's own view, ?, text): what the
+// side's items are worth; acceptance 0x140707980 = Value(received) - Value(given), clamped to ACCEPTANCE_DEAL_BREAKER /
+// _ALWAYS (-1000 / 1000). A tradable action is worth its ai_weight to both sides, so Wormhole Station Access gains
+// nothing for the receiver. Hooked: when the receiver values it (giver's own view = 0) and is a wormhole country, the
+// item adds kAccessValuePerSystem per system of the giver its stations reach (at most kAccessValueMaxSystems).
+// Side: + 0x08 country id, + 0xa0 tradable actions (+ 0xa8 data, + 0xb4 count).
+constexpr int kAccessValuePerSystem = 5;
+constexpr int kAccessValueMaxSystems = 6;
+using DealSideValueFn = int(__fastcall*)(std::uintptr_t side, std::uintptr_t receiver, std::uintptr_t giver, int years,
+                                         std::uint64_t giver_view, std::uint64_t p6, std::uintptr_t text);
+DealSideValueFn g_orig_deal_side_value = nullptr;
+std::atomic<long long> g_ai_access_valued{0};
+
+bool SafeSideHasAction(std::uintptr_t side, std::uintptr_t action) {
+    __try {
+        const std::uintptr_t data = *reinterpret_cast<const std::uintptr_t*>(side + 0xa8);
+        const int n = *reinterpret_cast<const int*>(side + 0xb4);
+        for (int i = 0; i < n && i < 256 && data != 0; ++i) {
+            if (*reinterpret_cast<const std::uintptr_t*>(data + static_cast<std::uintptr_t>(i) * 8) == action) return true;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    return false;
+}
+
+int __fastcall HookDealSideValue(std::uintptr_t side, std::uintptr_t receiver, std::uintptr_t giver, int years,
+                                 std::uint64_t giver_view, std::uint64_t p6, std::uintptr_t text) {
+    int v = g_orig_deal_side_value(side, receiver, giver, years, giver_view, p6, text);
+    if ((giver_view & 0xff) != 0 || side == 0 || receiver == 0) return v;
+    std::uintptr_t action = g_wh_access_action.load(std::memory_order_acquire);
+    if (action == 0) {  // the database is loaded after the hooks are installed
+        action = SafeFindTradableAction("trade_action_ftl_wormhole_access");
+        if (action == 0) return v;
+        g_wh_access_action.store(action, std::memory_order_release);
+    }
+    if (!SafeSideHasAction(side, action)) return v;
+    if (!CountryIsWormholeFtl(receiver)) return v;
+    const auto rid = static_cast<std::uint32_t>(SafeReadPtr(receiver + 0x20) & 0xffffffffu);
+    const auto gid = static_cast<std::uint32_t>(SafeReadPtr(side + 0x08) & 0xffffffffu);
+    const std::uintptr_t g = game::CountryFromId(gid);
+    if (g == 0 || gid == rid) return v;
+    const int reach = AiStationsReachCount(rid, g, kAccessValueMaxSystems);
+    if (reach <= 0) return v;
+    const int bonus = reach * kAccessValuePerSystem;
+    if (g_ai_access_valued.fetch_add(1, std::memory_order_relaxed) < 20) {
+        FTL_LOG("ai deal: 0x%08x values access from 0x%08x: %d + %d (%d systems in reach)", rid, gid, v, bonus, reach);
+    }
+    return v + bonus;
+}
+
+// Puts the access item on the giver's side (side + 0xa0; side A + 0x18 = the AI, side B + 0x130 = the other country),
+// sets the length and balances the payment; 1 = done, -1 = not paid (undone), 0 = potential failed.
+int SafeAddAccessToDeal(std::uintptr_t deal, std::uintptr_t action, std::uint32_t giver, std::uint32_t receiver,
+                        std::uintptr_t giver_side) {
+    __try {
+        if (!g_action_potential(action, giver, receiver)) return 0;
+        const std::uintptr_t vec = deal + giver_side + 0xa0;
+        std::uintptr_t a = action;
+        g_ptr_push(vec, &a);
+        int years = 10;  // MIN_TRADE_DEAL_LENGTH_YEARS
+        std::memcpy(reinterpret_cast<void*>(deal + 0x249), &years, sizeof(years));
+        if (g_deal_balance(deal, 100000, 75000)) return 1;
+        // not paid: undo (BalanceWithResources writes nothing then)
+        *reinterpret_cast<int*>(vec + 0x14) -= 1;
+        years = 0;
+        std::memcpy(reinterpret_cast<void*>(deal + 0x249), &years, sizeof(years));
+        return -1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
+// At most one ask per pair (AI, other country) every kAccessAskCooldownDays game days, so the vanilla fillers (war
+// help, samples, resources) keep their turns. Days: g_day_counter (DailyUpdate); cleared when the game date goes back
+// (another save loaded).
+constexpr long long kAccessAskCooldownDays = 5 * 365;
+extern std::atomic<long long> g_day_counter;
+std::int64_t SafeGameDate();
+SRWLOCK g_access_ask_lock = SRWLOCK_INIT;
+std::unordered_map<std::uint64_t, long long> g_access_ask_day;
+std::int64_t g_access_ask_date = -1;
+std::atomic<long long> g_ai_access_cooldown{0}, g_ai_access_offered{0};
+
+bool AccessAskAllowed(std::uint32_t ai, std::uint32_t other) {
+    const long long today = g_day_counter.load(std::memory_order_relaxed);
+    const std::int64_t date = SafeGameDate();
+    const std::uint64_t key = (static_cast<std::uint64_t>(ai) << 32) | other;
+    AcquireSRWLockExclusive(&g_access_ask_lock);
+    if (date < g_access_ask_date) g_access_ask_day.clear();
+    g_access_ask_date = date;
+    const auto it = g_access_ask_day.find(key);
+    const bool ok = it == g_access_ask_day.end() || today - it->second >= kAccessAskCooldownDays;
+    ReleaseSRWLockExclusive(&g_access_ask_lock);
+    return ok;
+}
+
+void AccessAskDone(std::uint32_t ai, std::uint32_t other) {
+    const std::uint64_t key = (static_cast<std::uint64_t>(ai) << 32) | other;
+    AcquireSRWLockExclusive(&g_access_ask_lock);
+    g_access_ask_day[key] = g_day_counter.load(std::memory_order_relaxed);
+    ReleaseSRWLockExclusive(&g_access_ask_lock);
+}
+
+bool __fastcall HookAiFillWar(std::uintptr_t deal) {
+    if (deal != 0 && g_action_potential != nullptr && g_ptr_push != nullptr && g_deal_balance != nullptr) {
+        const auto ai = static_cast<std::uint32_t>(SafeReadPtr(deal + 0x20) & 0xffffffffu);
+        const auto other_id = static_cast<std::uint32_t>(SafeReadPtr(deal + 0x138) & 0xffffffffu);
+        const std::uintptr_t country = game::CountryFromId(ai);
+        const std::uintptr_t other = game::CountryFromId(other_id);
+        std::uintptr_t action = g_wh_access_action.load(std::memory_order_acquire);
+        if (action == 0 && country != 0) {
+            action = SafeFindTradableAction("trade_action_ftl_wormhole_access");
+            if (action != 0) g_wh_access_action.store(action, std::memory_order_release);
+        }
+        if (action != 0 && country != 0 && other != 0 && ai != other_id) {
+            // 1) A wormhole AI asks the other country for access (the other gives, side B).
+            if (CountryIsWormholeFtl(country)) {
+                if (!AccessAskAllowed(ai, other_id)) {
+                    g_ai_access_cooldown.fetch_add(1, std::memory_order_relaxed);
+                } else if (AiStationsReachCountry(ai, other)) {
+                    const int r = SafeAddAccessToDeal(deal, action, other_id, ai, 0x130);
+                    if (r == 1) {
+                        AccessAskDone(ai, other_id);
+                        if (g_ai_access_asked.fetch_add(1, std::memory_order_relaxed) < 20) {
+                            FTL_LOG("ai deal: country 0x%08x asks 0x%08x for Wormhole Station Access", ai, other_id);
+                        }
+                        return true;
+                    }
+                    if (r < 0) g_ai_access_unpaid.fetch_add(1, std::memory_order_relaxed);
+                }
+            }
+            // 2) The AI offers access to a wormhole country whose stations reach its systems (the AI gives, side A);
+            //    the payment is balanced by the game (the receiver pays, it values the item, see HookDealSideValue).
+            if (CountryIsWormholeFtl(other)) {
+                if (!AccessAskAllowed(other_id, ai)) {
+                    g_ai_access_cooldown.fetch_add(1, std::memory_order_relaxed);
+                } else if (AiStationsReachCountry(other_id, country)) {
+                    const int r = SafeAddAccessToDeal(deal, action, ai, other_id, 0x18);
+                    if (r == 1) {
+                        AccessAskDone(other_id, ai);
+                        if (g_ai_access_offered.fetch_add(1, std::memory_order_relaxed) < 20) {
+                            FTL_LOG("ai deal: country 0x%08x offers Wormhole Station Access to 0x%08x", ai, other_id);
+                        }
+                        return true;
+                    }
+                    if (r < 0) g_ai_access_unpaid.fetch_add(1, std::memory_order_relaxed);
+                }
+            }
+        }
+    }
+    return g_orig_ai_fill_war(deal);
+}
+
 
 // Hash of the owner's station ranges (path cache stamp: a generator upgrade changes the paths).
 std::uint64_t OwnerStationRangeHash(std::uint32_t country_id) {
@@ -4385,6 +4714,38 @@ void __fastcall HookResolvePair(std::uintptr_t x, std::uintptr_t y, std::uintptr
     static std::atomic<int> logs{0};
 }
 
+// ---- Diagnostics: "Fleet %s is in interstellar space without MIA; sending MIA return home" ----
+// (fleet_movement.cpp, Movement::Update 0x140f58190 in 4.6.2: the fleet's position is in no system, the movement is not
+// in FTL (phase != 4) and the fleet flag 0x200 is set -> Fleet::GoMIA 0x140d986f0(fleet, 1, 0)). Seen several times
+// with the mod (user 2026-12-14): the DLL logs the fleet's FTL type and movement state at that call.
+using FleetGoMiaFn = void(__fastcall*)(std::uintptr_t fleet, int a2, int a3);
+FleetGoMiaFn g_orig_go_mia = nullptr;
+std::uintptr_t g_mia_interstellar_ret = 0;
+std::atomic<int> g_log_mia{0};
+
+void __fastcall HookFleetGoMia(std::uintptr_t fleet, int a2, int a3) {
+    if (fleet != 0 && reinterpret_cast<std::uintptr_t>(_ReturnAddress()) == g_mia_interstellar_ret &&
+        g_log_mia.fetch_add(1, std::memory_order_relaxed) < 40) {
+        const std::uintptr_t move = fleet + kFleetMove;
+        const types::FleetFtlInfo fi = types::FleetFtl(fleet);
+        const std::uintptr_t pos = move + kMovePos;
+        const std::uintptr_t step = SafeReadPtr(move + kMoveStep);
+        FTL_LOG("interstellar MIA: fleet %p owner 0x%08x ftl %s%s, phase %u, pos (%lld, %lld) space 0x%08x, step copy "
+                "method %u bypass 0x%08x -> 0x%08x, steps %u, current step target 0x%08x",
+                reinterpret_cast<void*>(fleet), game::FleetOwnerId(fleet), fi.ok ? types::Name(fi.type) : "?",
+                fi.jump ? " jump" : "", static_cast<unsigned>(SafeReadPtr(move + kMovePhase) & 0xffffffffu),
+                static_cast<long long>(SafeReadPtr(pos + 8)) / types::kFixedOne,
+                static_cast<long long>(SafeReadPtr(pos + 0x10)) / types::kFixedOne,
+                static_cast<unsigned>(SafeReadPtr(pos + 0x20) & 0xffffffffu),
+                static_cast<unsigned>(SafeReadPtr(move + kMoveStepMethod) & 0xffffffffu),
+                static_cast<unsigned>(SafeReadPtr(move + kMoveEntryBypass) & 0xffffffffu),
+                static_cast<unsigned>(SafeReadPtr(move + kMoveExitBypass) & 0xffffffffu),
+                static_cast<unsigned>(SafeReadPtr(move + kMoveStepCount) & 0xffffffffu),
+                step != 0 ? static_cast<unsigned>(SafeReadPtr(step + kStepTargetSpace) & 0xffffffffu) : 0xffffffffu);
+    }
+    g_orig_go_mia(fleet, a2, a3);
+}
+
 // ---- Jump points by direction (user decisions 2026-12-07) ----
 // A jump through a hidden warp anchor leaves the system and comes out of the target system on its outer edge
 // (system + 0x1220) on the side of the other system (departure: towards the target system; arrival: towards the
@@ -4413,6 +4774,61 @@ bool EdgePointTowards(std::uint32_t system_id, std::uint32_t other_id, std::int6
     return true;
 }
 
+// Wormhole fleets and own stations (user decision 2026-12-13, as 1.9: the fleet goes to its station, the wormhole
+// opens there): a jump whose end in a system is a hidden anchor, while the fleet's owner has a wormhole station in that
+// system, starts / ends next to the station (kStationJumpOffset towards the other system) instead of on the edge.
+// The queue stays with the station of the pair (WormholePair: the sender's station first). Station: the lowest bypass
+// id of the owner's stations in the system (deterministic). Local coordinates of the station ship: bypass + 0x60
+// owner (type, id) -> SpatialObjectCoordinate.
+std::uint32_t CaughtJumpTo(std::uint32_t fleet_id);
+constexpr std::int64_t kStationJumpOffset = 12;
+
+bool OwnStationPoint(std::uint32_t system_id, std::uint32_t owner, std::uint32_t other_id, std::int64_t* x, std::int64_t* y) {
+    if (system_id == 0xffffffffu || owner == 0xffffffffu) return false;
+    EnsureStations();
+    std::vector<std::uint32_t> ids;
+    AcquireSRWLockShared(&g_st_lock);
+    const auto it = g_st_by_system.find(system_id);
+    if (it != g_st_by_system.end()) ids = it->second;
+    ReleaseSRWLockShared(&g_st_lock);
+    std::uint32_t best = 0xffffffffu;
+    std::uintptr_t best_b = 0;
+    for (std::uint32_t id : ids) {
+        const std::uintptr_t b = game::BypassFromId(id);
+        if (b == 0 || StationOwnerId(b) != owner || (SafeReadPtr(b + 0x68) & 0xff) == 0) continue;
+        if (id < best) {
+            best = id;
+            best_b = b;
+        }
+    }
+    if (best_b == 0) return false;
+    const auto o = SafeReadPtr(best_b + 0x60);
+    const std::uintptr_t oc = game::SpatialObjectCoordinate(static_cast<std::uint32_t>(o & 0xffffffffu), static_cast<std::uint32_t>(o >> 32));
+    if (oc == 0 || static_cast<std::uint32_t>(SafeReadPtr(oc + 0x20) & 0xffffffffu) != system_id) return false;
+    const auto sx = static_cast<std::int64_t>(SafeReadPtr(oc + 8));
+    const auto sy = static_cast<std::int64_t>(SafeReadPtr(oc + 0x10));
+    std::int64_t ox = 0, oy = 0;
+    game::Pos a{}, b2{};
+    if (other_id != 0xffffffffu && game::SystemPositionById(system_id, &a) && game::SystemPositionById(other_id, &b2)) {
+        const std::int64_t dx = b2.x - a.x, dy = b2.y - a.y;
+        const auto len = static_cast<std::int64_t>(ISqrt(static_cast<std::uint64_t>(dx * dx) + static_cast<std::uint64_t>(dy * dy)));
+        if (len > 0) {
+            ox = kStationJumpOffset * types::kFixedOne * dx / len;
+            oy = kStationJumpOffset * types::kFixedOne * dy / len;
+        }
+    }
+    *x = sx + ox;
+    *y = sy + oy;
+    return true;
+}
+
+// Wormhole fleet of the step / segment (+0x34 fleet id): its owner, 0xffffffff otherwise.
+std::uint32_t WormholeFleetOwner(std::uintptr_t seg) {
+    const std::uintptr_t fleet = game::FleetFromId(static_cast<std::uint32_t>(SafeReadPtr(seg + 0x34) & 0xffffffffu));
+    if (fleet == 0 || types::FleetFtl(fleet).type != Ftl::kWormhole) return 0xffffffffu;
+    return game::FleetOwnerId(fleet);
+}
+
 // Arrival: a bypass step whose exit is a hidden warp anchor (no station end); the departure system is the system
 // of the entry bypass.
 void SafeDirectionalArrival(std::uintptr_t step, std::uintptr_t out) {
@@ -4425,6 +4841,15 @@ void SafeDirectionalArrival(std::uintptr_t step, std::uintptr_t out) {
         const std::uint32_t system_id = *reinterpret_cast<const std::uint32_t*>(out + 0x20);
         const std::uint32_t from_id = game::BypassSystemId(entry);
         std::int64_t x = 0, y = 0;
+        const std::uint32_t wh_owner = WormholeFleetOwner(step);
+        const auto step_fleet = static_cast<std::uint32_t>(SafeReadPtr(step + 0x34) & 0xffffffffu);
+        // a jump caught by an inhibitor comes out on the edge (inhibitor rule), not at an own station there
+        if (wh_owner != 0xffffffffu && CaughtJumpTo(step_fleet) != system_id &&
+            OwnStationPoint(system_id, wh_owner, from_id, &x, &y)) {
+            *reinterpret_cast<std::int64_t*>(out + 8) = x;
+            *reinterpret_cast<std::int64_t*>(out + 0x10) = y;
+            return;
+        }
         if (!EdgePointTowards(system_id, from_id, &x, &y)) return;
         *reinterpret_cast<std::int64_t*>(out + 8) = x;
         *reinterpret_cast<std::int64_t*>(out + 0x10) = y;
@@ -4479,6 +4904,12 @@ void SafeDirectionalDeparture(std::uintptr_t seg, std::uintptr_t out) {
             to_id = exit != 0 ? game::BypassSystemId(exit) : 0xffffffffu;
         }
         std::int64_t x = 0, y = 0;
+        const std::uint32_t wh_owner = WormholeFleetOwner(seg);
+        if (wh_owner != 0xffffffffu && OwnStationPoint(system_id, wh_owner, to_id, &x, &y)) {
+            *reinterpret_cast<std::int64_t*>(out + 8) = x;
+            *reinterpret_cast<std::int64_t*>(out + 0x10) = y;
+            return;
+        }
         if (!EdgePointTowards(system_id, to_id, &x, &y)) return;
         *reinterpret_cast<std::int64_t*>(out + 8) = x;
         *reinterpret_cast<std::int64_t*>(out + 0x10) = y;
@@ -4886,7 +5317,24 @@ std::uint32_t SafeFleetSystemId(std::uintptr_t fleet) {
     }
 }
 
+// Move order fallback (CanMoveTo 0x140df91f0 in 4.6.2): when the fleet has no normal path to the target and its
+// jump drive is allowed, the game posts the Jump order instead (with its cooldown and penalty). Jump drive fleets of
+// the mod (warp subtype) move normally within their range; without a normal path the order is refused as for the
+// other fleets (user report 2026-12-12: a fleet sent to an enemy system jumped by itself). Hyperspace mode: vanilla.
+std::uintptr_t g_move_jump_fallback_ret = 0;
+std::atomic<long long> g_move_jump_fallback_refused{0};
+
 bool __fastcall HookJumpAllowed(std::uintptr_t fleet) {
+    if (g_move_jump_fallback_ret != 0 && reinterpret_cast<std::uintptr_t>(_ReturnAddress()) == g_move_jump_fallback_ret &&
+        fleet != 0) {
+        const types::FleetFtlInfo info = types::FleetFtl(fleet);
+        if (info.ok && info.type == Ftl::kWarp && info.jump) {
+            if (g_move_jump_fallback_refused.fetch_add(1, std::memory_order_relaxed) < 10) {
+                FTL_LOG("move order: jump drive fleet %p has no normal path, no Jump order instead", reinterpret_cast<void*>(fleet));
+            }
+            return false;
+        }
+    }
     if (reinterpret_cast<std::uintptr_t>(_ReturnAddress()) == g_circle_allowed_ret) {
         if (g_rc_collect && fleet != 0) {
             const std::uint32_t sys = SafeFleetSystemId(fleet);
@@ -7541,6 +7989,27 @@ void SafeDeactivate(std::uint32_t id) {
     }
 }
 
+// Foreign territory (Country::ExpelFleets 0x140a2a330, called from the country update 0x14080c310): a fleet in a system
+// of another country without the needed border access (0x1407ef7c0) is sent away - an immobile wormhole station is
+// destroyed (user report 2026-12-13: a station built by the "Wormhole Station Access" deal vanished at once). Fleets for
+// which 0x140d980c0(fleet) is true are skipped; the hook answers true for station fleets (ships with a wormhole station
+// bypass) called from there. Access of stations is the script's job (ftl_wormhole.10: warning, a month, removal).
+using FleetExemptFn = bool(__fastcall*)(std::uintptr_t fleet);
+FleetExemptFn g_orig_fleet_exempt = nullptr;
+std::uintptr_t g_expel_exempt_ret = 0;
+std::atomic<long long> g_station_expel_skipped{0};
+
+bool __fastcall HookFleetExempt(std::uintptr_t fleet) {
+    if (fleet != 0 && reinterpret_cast<std::uintptr_t>(_ReturnAddress()) == g_expel_exempt_ret) {
+        const auto ids = game::FleetShipIds(fleet);
+        if (!ids.empty() && !ShipBypasses(ids[0]).empty()) {
+            g_station_expel_skipped.fetch_add(1, std::memory_order_relaxed);
+            return true;
+        }
+    }
+    return g_orig_fleet_exempt(fleet);
+}
+
 void __fastcall HookShipDestroy(std::uintptr_t ship, std::uintptr_t gfx, std::uintptr_t kill_leader) {
     if (ship != 0 && (SafeReadPtr(ship + 0x510) & 0x8) == 0) {
         const auto ship_id = static_cast<std::uint32_t>(SafeReadPtr(ship + 0x18) & 0xffffffffu);
@@ -7550,8 +8019,24 @@ void __fastcall HookShipDestroy(std::uintptr_t ship, std::uintptr_t gfx, std::ui
             if (b != 0) MarkNeighboursAround(game::BypassSystemId(b), game::ShipOwnerId(ship_id));
         }
         if (!ids.empty()) {
+            const std::uintptr_t b0 = game::BypassFromId(ids[0]);
+            const std::uint32_t sys0 = b0 != 0 ? game::BypassSystemId(b0) : 0xffffffffu;
             if (!SafeTableLocked()) {
                 SafeDeleteBypasses(ids);
+                // caller chain (rva): which game code destroyed the station (user report 2026-12-13: stations in
+                // foreign systems vanished without the script's message)
+                void* frames[6] = {};
+                const USHORT n = RtlCaptureStackBackTrace(1, 6, frames, nullptr);
+                const std::uintptr_t base = sig::ModuleBase();
+                std::uintptr_t r[6] = {};
+                for (USHORT i = 0; i < n && i < 6; ++i) r[i] = reinterpret_cast<std::uintptr_t>(frames[i]) - base;
+                // fleet settings (fleet + 0x1278; bit 0x20 = debris in combat 0x140dc6bf0), fleet id at ship + 0xa58
+                const std::uintptr_t sfleet = game::FleetFromId(static_cast<std::uint32_t>(SafeReadPtr(ship + 0xa58) & 0xffffffffu));
+                FTL_LOG("ship bypass: ship 0x%08x (owner 0x%08x, system 0x%08x, fleet settings 0x%llx) destroyed, %zu bypass(es) deleted; "
+                        "callers 0x%llx 0x%llx 0x%llx 0x%llx 0x%llx 0x%llx", ship_id, game::ShipOwnerId(ship_id),
+                        sys0, sfleet != 0 ? (unsigned long long)(SafeReadPtr(sfleet + 0x1278) & 0xffffffffu) : 0ull, ids.size(),
+                        (unsigned long long)r[0], (unsigned long long)r[1], (unsigned long long)r[2],
+                        (unsigned long long)r[3], (unsigned long long)r[4], (unsigned long long)r[5]);
             } else {
                 for (std::uint32_t id : ids) SafeDeactivate(id);
             }
@@ -8374,6 +8859,11 @@ bool CountrySeesByDistance(std::uintptr_t country) {
            SafeCountryHasFlag(country, g_ftl_flag_wormhole.load(std::memory_order_relaxed));
 }
 
+bool CountryIsWormholeFtl(std::uintptr_t country) {
+    if (!CountrySeesByDistance(country)) return false;  // also looks the flag ids up
+    return SafeCountryHasFlag(country, g_ftl_flag_wormhole.load(std::memory_order_relaxed));
+}
+
 // Flag ftl_knows_warp_anchors (set by scripts / other mods): its id is looked up until found (the
 // flag is a script token once some loaded script mentions it).
 std::atomic<int> g_anchor_flag{-1};
@@ -8676,8 +9166,34 @@ int OutpostJumpsByDistance(std::uintptr_t country, std::uintptr_t system) {
     return static_cast<int>(jumps > 1000 ? 1000 : jumps);
 }
 
+// OUTPOST_STATION_ONE_JUMP (user request 2026-12-13): an outpost in a system where the country has a wormhole
+// station costs as if it were one jump away (OutpostCost = EXPANSION_COST_BASE + EXPANSION_COST_DISTANCE x (jumps - 1)).
+std::atomic<long long> g_outpost_station_jumps{0};
+
+bool CountryHasStationIn(std::uint32_t country_id, std::uint32_t system_id) {
+    EnsureStations();
+    std::vector<std::uint32_t> ids;
+    AcquireSRWLockShared(&g_st_lock);
+    const auto it = g_st_by_system.find(system_id);
+    if (it != g_st_by_system.end()) ids = it->second;
+    ReleaseSRWLockShared(&g_st_lock);
+    for (std::uint32_t id : ids) {
+        const std::uintptr_t b = game::BypassFromId(id);
+        if (b != 0 && StationOwnerId(b) == country_id) return true;
+    }
+    return false;
+}
+
 int __fastcall HookJumpsFromEmpire(std::uintptr_t obj, std::uintptr_t system) {
     const auto ret = reinterpret_cast<std::uintptr_t>(_ReturnAddress());
+    if (ret == g_outpost_jumps_ret && obj != 0 && system != 0 &&
+        types::ModDefineFixed(types::ModDefine::kOutpostStationOneJump) > 0) {
+        const auto cid = static_cast<std::uint32_t>(SafeReadPtr(obj - 0x3360 + 0x20) & 0xffffffffu);
+        if (CountryHasStationIn(cid, game::SystemId(system))) {
+            g_outpost_station_jumps.fetch_add(1, std::memory_order_relaxed);
+            return 1;
+        }
+    }
     if ((ret == g_outpost_jumps_ret || (ret == g_claim_jumps_ret && g_claim_jumps_ret != 0)) && obj != 0 && system != 0) {
         const std::uintptr_t country = obj - 0x3360;
         // with the country's own path searches (anchors within NEIGHBOR_DISTANCE) the game counts the
@@ -11299,6 +11815,12 @@ bool ResolveTables() {
         }
         g_jump_allowed_addr = allowed;
         g_jump_range_addr = range;
+        {
+            // CanMoveTo: CALL [vt + 0x110]; TEST AL, AL; JZ; MOV RCX, fleet; CALL JumpDriveAllowed
+            const sig::Match fb = sig::Find("FF 90 10 01 00 00 84 C0 0F 84 ?? ?? ?? ?? 48 8B ?? E8");
+            if (fb.count == 1 && CallTarget(fb.address + 0x11) == allowed) g_move_jump_fallback_ret = fb.address + 0x11 + 5;
+            FTL_LOG("move order jump fallback: matches %d, %s", fb.count, g_move_jump_fallback_ret ? "found" : "not found");
+        }
         g_circle_allowed_ret = rc + 0x177 + 5;
         g_circle_range_ret = rc + 0x18b + 5;
         FTL_LOG("RangeCircles -> JumpDriveAllowed rva 0x%llx, JumpDriveRange rva 0x%llx "
@@ -12170,6 +12692,50 @@ bool Install(bool dry_run) {
     // Automated orders: pause failed target picks (needs the daily counter, below).
     const sig::Match auto_pick = sig::Find(
         "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 55 41 56 41 57 48 8D 6C 24 B9 48 81 EC 90 00 00 00 48 8B F2 48 8B F9 E8");
+    // AI asks for Wormhole Station Access in its trade deal proposals.
+    {
+        const sig::Match fw = sig::Find("41 54 41 55 41 57 48 83 EC 30 48 8B 15 ?? ?? ?? ?? 4C 8B E1");
+        const sig::Match ap = sig::Find(
+            "48 89 5C 24 10 48 89 74 24 18 55 57 41 54 41 56 41 57 48 8D AC 24 90 FD FF FF 48 81 EC 70 03 00 00 41 8B F8");
+        const sig::Match bl = sig::Find("40 56 57 41 57 48 83 EC 40 4C 8B 0D");
+        const sig::Match pb = sig::Find("49 8D 4E 58 48 8D 95 78 13 00 00 E8");
+        // Database getters share one template (139 matches): take the one whose loader (call at + 0x5d) reads the
+        // string "common/tradable_actions" (MOV EDX, [string + 0x10] at loader + 0x57).
+        sig::Match db{};
+        {
+            const std::uintptr_t str = sig::FindCString("common/tradable_actions");
+            const auto cands = sig::FindAll("40 53 48 83 EC 20 48 8B 1D ?? ?? ?? ?? 48 85 DB 74 24 48 8D 8B 98 00 00 00 E8", 400);
+            for (const std::uintptr_t c : cands) {
+                const auto* call = reinterpret_cast<const unsigned char*>(c + 0x5d);
+                if (str == 0 || call[0] != 0xE8) continue;
+                const std::uintptr_t loader = CallTarget(c + 0x5d);
+                const auto* m = reinterpret_cast<const unsigned char*>(loader + 0x57);
+                if (loader != 0 && m[0] == 0x8B && m[1] == 0x15 && sig::RipTarget(loader + 0x59, loader + 0x5d) == str + 0x10) {
+                    db.address = c;
+                    ++db.count;
+                }
+            }
+        }
+        FTL_LOG("ai deals: fill war %d, action potential %d, balance %d, push site %d, tradable db %d", fw.count, ap.count, bl.count,
+                pb.count, db.count);
+        if (fw.count == 1 && ap.count == 1 && bl.count == 1 && pb.count >= 1 && db.count == 1) {
+            g_action_potential = reinterpret_cast<ActionPotentialFn>(ap.address);
+            g_deal_balance = reinterpret_cast<DealBalanceFn>(bl.address);
+            g_ptr_push = reinterpret_cast<PtrPushFn>(CallTarget(pb.address + 11));
+            g_tradable_db_var = sig::RipTarget(db.address + 9, db.address + 0xd);
+            const sig::Match sv = sig::Find(
+                "4C 89 44 24 18 48 89 54 24 10 48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 28 FC FF FF 48 81 EC D8 04 00 00 4D 8B D0");
+            FTL_LOG("ai deals: side value %d", sv.count);
+            if (sv.count == 1 && CreateHook("Deal::SideValue", sv.address, reinterpret_cast<void*>(&HookDealSideValue),
+                                            reinterpret_cast<void**>(&g_orig_deal_side_value))) {
+                MH_QueueEnableHook(reinterpret_cast<LPVOID>(sv.address));
+            }
+            if (CreateHook("AI::DealFillWar", fw.address, reinterpret_cast<void*>(&HookAiFillWar),
+                           reinterpret_cast<void**>(&g_orig_ai_fill_war))) {
+                MH_QueueEnableHook(reinterpret_cast<LPVOID>(fw.address));
+            }
+        }
+    }
     // Mixed FTL fleets: daily split, create_ship, fleet manager design list (4.6.2 signatures).
     {
         const sig::Match du = sig::Find("48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 B8 18 2B 00 00");
@@ -12189,6 +12755,19 @@ bool Install(bool dry_run) {
                        reinterpret_cast<void**>(&g_orig_daily_update))) {
             g_move_ships_ctor = reinterpret_cast<MoveShipsCtorFn>(mc.address);
             MH_QueueEnableHook(reinterpret_cast<LPVOID>(du.address));
+            const sig::Match up = sig::Find("48 8B 90 C8 02 00 00 44 8B 42 18 41 81 F8 ?? ?? ?? ?? 74 ?? 41 81 F8 ?? ?? ?? ??");
+            if (up.count == 1) {
+                std::int32_t a = 0, b = 0;
+                std::uint32_t off = 0;
+                std::memcpy(&off, reinterpret_cast<const void*>(up.address + 3), 4);
+                std::memcpy(&a, reinterpret_cast<const void*>(up.address + 0xe), 4);
+                std::memcpy(&b, reinterpret_cast<const void*>(up.address + 0x17), 4);
+                g_upgrade_order_off = off;
+                g_upgrade_order_a = a;
+                g_upgrade_order_b = b;
+            }
+            FTL_LOG("mixed fleets: is_upgrading %d (order + 0x%x, types 0x%x / 0x%x)", up.count, g_upgrade_order_off,
+                    g_upgrade_order_a, g_upgrade_order_b);
             FTL_LOG("auto orders: sig AutoOrder::PickTarget matches=%d", auto_pick.count);
             if (auto_pick.count == 1 && CreateHook("AutoOrder::PickTarget", auto_pick.address, reinterpret_cast<void*>(&HookAutoPick),
                                                    reinterpret_cast<void**>(&g_orig_auto_pick))) {
@@ -12549,6 +13128,24 @@ bool Install(bool dry_run) {
                     const bool pd_ok = pd.count == 1 && CallTarget(pd.address + 0x19) == adj;
                     FTL_LOG("sig %-26s matches=%d, calls IsOwnOrAdjacent %s", "Territory::PathDistanceTo", pd.count,
                             pd_ok ? "yes" : "no");
+                    // exploration limits of hyperlane edges (warp / wormhole exits get the same rule)
+                    {
+                        const sig::Match ex = sig::Find(
+                            "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 41 56 41 57 48 83 EC 20 49 8B D8 48 8B FA 4C 8B F9 49 3B 50 10 0F 84");
+                        const auto* f = reinterpret_cast<const unsigned char*>(ex.address);
+                        const bool ex_ok = ex.count == 1 && f[0x5c] == 0xE8 && f[0x92] == 0xE8;
+                        if (ex_ok) {
+                            g_sys_visited = reinterpret_cast<SysCheckFn>(CallTarget(ex.address + 0x5c));
+                            g_sys_unexplored = reinterpret_cast<SysCheckFn>(CallTarget(ex.address + 0x92));
+                            // PathParams::Init + 0xda: CALL Fleet::CanExplore
+                            const std::uintptr_t pi = Addr("PathParams::Init");
+                            if (pi != 0 && reinterpret_cast<const unsigned char*>(pi)[0xda] == 0xE8) {
+                                g_fleet_can_explore = reinterpret_cast<FleetCanExploreFn>(CallTarget(pi + 0xda));
+                            }
+                            FTL_LOG("exploration: Fleet::CanExplore %s", g_fleet_can_explore ? "found" : "NOT found");
+                        }
+                        FTL_LOG("sig %-26s matches=%d, layout %s", "Path::ExplorationEdge", ex.count, ex_ok ? "ok" : "unexpected");
+                    }
                     // ideology reach (warp / wormhole countries)
                     const sig::Match rc = sig::Find("4D 85 C9 0F 8E ?? ?? ?? ?? 48 89 4C 24 08 53 57 41 55 48 83 EC 50 8B DA 48 89 B4 24 80 00 00 00");
                     bool rc_ok = rc.count == 1;
@@ -12713,6 +13310,28 @@ bool Install(bool dry_run) {
         if (ok) {
             MH_QueueEnableHook(reinterpret_cast<LPVOID>(g_sb_targets[0].address));
             MH_QueueEnableHook(reinterpret_cast<LPVOID>(g_sb_targets[3].address));
+        }
+        {
+            {
+                // Movement::Update: XOR R8D, R8D; LEA EDX, [R8 + 1]; MOV RCX, [RBX + 8]; CALL Fleet::GoMIA; TEST [RBX + 0x180]
+                const sig::Match mia = sig::Find("45 33 C0 41 8D 50 01 48 8B 4B 08 E8 ?? ?? ?? ?? F7 83 80 01 00 00 FA FF FF FF");
+                const std::uintptr_t go = mia.count == 1 ? CallTarget(mia.address + 0xb) : 0;
+                FTL_LOG("interstellar MIA diagnostics: matches %d", mia.count);
+                if (go != 0 && CreateHook("Fleet::GoMIA", go, reinterpret_cast<void*>(&HookFleetGoMia),
+                                          reinterpret_cast<void**>(&g_orig_go_mia))) {
+                    g_mia_interstellar_ret = mia.address + 0xb + 5;
+                    MH_QueueEnableHook(reinterpret_cast<LPVOID>(go));
+                }
+            }
+            const sig::Match ex = sig::Find("48 83 EC 28 8B 81 68 12 00 00 C1 E8 15 A8 01 75 ?? 8B 81 2C 03 00 00");
+            const sig::Match site = sig::Find("FF 50 20 84 C0 0F 84 ?? ?? ?? ?? 48 8B CB E8 ?? ?? ?? ?? 84 C0 0F 85 ?? ?? ?? ?? 8B 83 68 12 00 00");
+            const bool site_ok = site.count == 1 && ex.count == 1 && CallTarget(site.address + 0xe) == ex.address;
+            FTL_LOG("stations: expel exemption %d, call site %d (%s)", ex.count, site.count, site_ok ? "ok" : "not found");
+            if (site_ok && CreateHook("Fleet::IgnoresBorders", ex.address, reinterpret_cast<void*>(&HookFleetExempt),
+                                      reinterpret_cast<void**>(&g_orig_fleet_exempt))) {
+                g_expel_exempt_ret = site.address + 0xe + 5;
+                MH_QueueEnableHook(reinterpret_cast<LPVOID>(ex.address));
+            }
         }
         // Bypasses move with their ship (optional: both entry points or none).
         bool mb = true;
@@ -12912,7 +13531,10 @@ void SetMainThreadId(unsigned long id) {
 void LogStats() {
     FTL_LOG("stats: ui cache hits %lld, misses %lld", g_ui_cache_hits.load(), g_ui_cache_misses.load());
     FTL_LOG("stats: no-route tooltips with a jump condition reason: %lld", g_tip_reasons.load());
+    FTL_LOG("stats: AI deals offering Wormhole Station Access: %lld", g_ai_access_offered.load());
+    FTL_LOG("stats: AI deals asking for Wormhole Station Access: %lld, not paid %lld, valued by the receiver %lld, skipped by the 5-year pause %lld", g_ai_access_asked.load(), g_ai_access_unpaid.load(), g_ai_access_valued.load(), g_ai_access_cooldown.load());
     FTL_LOG("stats: bypass type jump triggers: %d blocks, %lld exits refused", g_bt_count.load(), g_bt_refused.load());
+    FTL_LOG("stats: warp / wormhole exits refused by the exploration limits: %lld", g_explore_refused.load());
     FTL_LOG("stats: ideology reach: %lld extra edges of warp / wormhole countries (one-jump systems)", g_reach_extra.load());
     FTL_LOG("stats: distance_to_empire (PathDistanceTo) %lld calls, %lld by the own paths of a warp / wormhole country", g_pathdist_calls.load(),
             g_pathdist_own_paths.load());
@@ -12930,7 +13552,10 @@ void LogStats() {
             g_pairs_fixed.load());
     FTL_LOG("stats: jump trigger blocks %d, evaluations %lld, exits refused %lld; AI Jump orders allowed around inhibitors %lld",
             g_jt_count.load(), g_jt_evals.load(), g_jt_refused.load(), g_ai_jump_forced.load());
-    FTL_LOG("stats: mixed FTL fleets split %lld", g_fleets_split.load());
+    FTL_LOG("stats: move orders refused the vanilla Jump fallback: %lld", g_move_jump_fallback_refused.load());
+    FTL_LOG("stats: wormhole stations kept in foreign territory (not expelled): %lld", g_station_expel_skipped.load());
+    FTL_LOG("stats: outpost costs as one jump (own wormhole station in the system): %lld", g_outpost_station_jumps.load());
+    FTL_LOG("stats: mixed FTL fleets split %lld, not split while upgrading %lld", g_fleets_split.load(), g_split_skipped_upgrade.load());
     FTL_LOG("stats: neighbours by distance %lld, neighbor_to_system by FTL rules %lld, neighbour updates forced after load %lld",
             g_neighbor_by_distance.load(), g_nts_calls.load(), g_un_forced.load());
     FTL_LOG("stats: searches with FTL rules %lld, vanilla %lld, bypass exits removed %lld, warp flight ticks %lld",

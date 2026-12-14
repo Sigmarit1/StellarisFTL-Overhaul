@@ -112,6 +112,7 @@ enum class ModDefine : int {
     kNeighborDistance,         // NEIGHBOR_DISTANCE: one jump of a warp / wormhole country (anchor hop), neighbour link radius
     kJumpWindup,               // JUMP_DRIVE_MOVE_WINDUP: windup of a jump drive's normal move, micro updates (1.9: 150)
     kJumpWinddown,             // JUMP_DRIVE_MOVE_WINDDOWN: winddown of a jump drive's normal move, micro updates (1.9: 50)
+    kOutpostStationOneJump,    // OUTPOST_STATION_ONE_JUMP: 1 = an outpost in a system with an own wormhole station costs as one jump away, 0 = off
     kCount
 };
 const char* ModDefineKey(ModDefine d);

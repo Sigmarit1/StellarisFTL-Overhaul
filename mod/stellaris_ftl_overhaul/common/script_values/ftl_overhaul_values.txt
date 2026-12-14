@@ -40,3 +40,18 @@ ftl_ai_planet_inhibitor_weight = {
 		}
 	}
 }
+
+# AI cost of giving the trade deal "Wormhole Station Access" (per year): 0.1 per owned planet, at most 1 (1.9: per
+# system). Scope: the giver. MTTH syntax.
+ftl_ai_wormhole_access_cost = {
+	base = 0.1
+	modifier = {
+		add = 0.4
+		num_owned_planets >= 4
+	}
+	modifier = {
+		add = 0.5
+		num_owned_planets >= 10
+	}
+}
+

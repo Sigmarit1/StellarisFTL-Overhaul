@@ -21,3 +21,10 @@ on_megastructure_built = {
 	}
 }
 
+# Stellaris FTL Overhaul: wormhole stations without access are dismantled a month later (ftl_wormhole.10)
+on_monthly_pulse_country = {
+	events = {
+		ftl_wormhole.10
+	}
+}
+
