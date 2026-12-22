@@ -49,6 +49,13 @@ game — **hyperspace, warp and wormholes** — with their own rules, as in Stel
 - The galaxy map tooltip names the reason when a fleet has no route because of a jump condition.
 - Faster: idle automated ships (construction ships, explorers) with nothing to do retry only every 10 days; repeated
   warp path searches are cached.
+- **One path search for every FTL method:** fleet routes use an A* estimate for hyperspace, warp, jump drives and
+  wormholes alike (much faster: about 2.5x for warp fleets), and every jump costs what it costs the fleet itself
+  (hyperdrive windup / winddown / speed with modifiers, wormhole opening time). Long warp / wormhole links are built when
+  a fleet needs them, so ranges can grow without slowing the game down.
+- The **Prethoryn Scourge** travels by warp (as in 1.9) and plans its invasions by warp jumps.
+- Dormant marauders are neutral to dormant fallen empires (fallen empire warships carry jump drives and would otherwise
+  wipe the marauders out early); the hostility returns when a fallen empire awakens.
 
 **Choosing the FTL method in the empire designer**
 
@@ -79,7 +86,7 @@ The mod has two parts and **both** are needed:
 2. **`version.dll`** — the code that changes the game's rules (path finding, jumps, inhibitors). Without it the mod
    does not work.
 
-The DLL works only with its own game version: v0.6 — with **Stellaris 4.6.2** (Windows, 64-bit). On any other version
+The DLL works only with its own game version: v0.7 — with **Stellaris 4.6.2** (Windows, 64-bit). On any other version
 the DLL changes nothing and the game runs as without it — wait for a new version of the mod.
 
 ### Option 1. The mod from the Steam Workshop
@@ -221,7 +228,7 @@ Distances in map units (as the trigger `distance`).
 
 | key | default | meaning |
 |---|---|---|
-| `WARP_MAX_JUMP_RANGE` | 150 | longest warp jump / jump drive move at all; link radius of warp anchors |
+| `WARP_MAX_JUMP_RANGE` | 150 | longest warp jump / jump drive move at all; longest link of warp anchors |
 | `JUMP_DRIVE_MOVE_WINDUP` / `_WINDDOWN` | 150 / 50 | jump drive normal moves: windup / winddown, micro updates (10 per day) |
 | `NEIGHBOR_DISTANCE` | 30 | one jump of a warp / wormhole empire (anchors no farther apart than this; no anchor chain: straight distance / this); a warp anchor / wormhole station link makes countries neighbours only within this distance |
 | `WORMHOLE_MAX_RANGE` | 130 | largest wormhole station range |
@@ -231,6 +238,7 @@ Distances in map units (as the trigger `distance`).
 | `WORMHOLE_OPEN_RATE` | 1.3 | capacity a station gathers per micro update (10 per day) |
 | `WORMHOLE_STATION_QUEUE` | 1 | wormholes a station opens at once (+ its `ship_wormhole_queue_add`); 0: no queue |
 | `OUTPOST_STATION_ONE_JUMP` | 1 | 1: an outpost in a system with an own wormhole station costs as one jump away; 0: off |
+| `PATH_HEURISTIC` | 1 | 1: A* estimate in fleet path searches; 0: the vanilla search (for comparison; to be removed in 1.0) |
 | `WARP_SPEED_PERCENT` | 35 | warp flight speed, % of the hyperdrive speed |
 | `WARP_WINDUP_PER_UNIT` | 1 | windup, micro updates per map unit |
 | `WARP_WINDDOWN_PER_UNIT` | 8 | winddown, micro updates per map unit |
@@ -316,6 +324,14 @@ Interactive and is used under its rules for user-made content; it is not covered
 - Подсказка системы на карте называет причину, если пути нет из-за условия прыжка.
 - Быстрее: простаивающие автоматические корабли (строители, исследователи) повторяют поиск цели раз в 10 дней; повторные
   поиски пути варп-флотов кэшируются.
+- **Один поиск пути для всех способов FTL:** маршруты флотов строятся с оценкой A* для гипера, варпа, прыжковых
+  двигателей и червоточин одинаково (намного быстрее: у варп-флотов примерно в 2,5 раза), а каждый прыжок стоит столько,
+  сколько он стоит самому флоту (разгон / торможение / скорость гипердвигателя с модификаторами, время открытия
+  червоточины). Длинные связи варпа и червоточин строятся, когда они нужны флоту, — дальности можно поднимать без
+  замедления игры.
+- **Преторианская напасть** летает на варпе (как в 1.9) и планирует вторжения по варп-прыжкам.
+- Спящие мародёры нейтральны к спящим угасшим империям (боевые корабли угасших несут прыжковые двигатели и иначе
+  громили бы мародёров в начале партии); вражда возвращается, когда угасшая пробуждается.
 
 **Выбор способа FTL в конструкторе империи**
 
@@ -345,7 +361,7 @@ Interactive and is used under its rules for user-made content; it is not covered
 1. **Скриптовый мод** `stellaris_ftl_overhaul` — технологии, компоненты, здания, тексты.
 2. **`version.dll`** — код, который меняет правила игры (поиск пути, прыжки, подавители). Без него мод не работает.
 
-DLL работает только со своей версией игры: v0.6 — со **Stellaris 4.6.2** (Windows, 64 бит). На другой версии DLL
+DLL работает только со своей версией игры: v0.7 — со **Stellaris 4.6.2** (Windows, 64 бит). На другой версии DLL
 ничего не меняет, игра идёт как без неё — нужно дождаться новой версии мода.
 
 ### Вариант 1. Мод из мастерской Steam
@@ -473,7 +489,7 @@ DLL добавляет свои скриптовые ключи; без DLL иг
 
 | ключ | по умолчанию | смысл |
 |---|---|---|
-| `WARP_MAX_JUMP_RANGE` | 150 | наибольший варп-прыжок / ход прыжкового двигателя; радиус связей якорей |
+| `WARP_MAX_JUMP_RANGE` | 150 | наибольший варп-прыжок / ход прыжкового двигателя; самая длинная связь якорей |
 | `JUMP_DRIVE_MOVE_WINDUP` / `_WINDDOWN` | 150 / 50 | обычный ход прыжкового двигателя: разгон / торможение, микрообновлений (10 в день) |
 | `NEIGHBOR_DISTANCE` | 30 | один прыжок варп / червоточинной империи (якоря не дальше этого; нет цепочки — по прямой / это); связь варп-якоря / станции червоточин делает страны соседями только в пределах этого |
 | `WORMHOLE_MAX_RANGE` | 130 | наибольший радиус станции червоточин |
@@ -483,6 +499,7 @@ DLL добавляет свои скриптовые ключи; без DLL иг
 | `WORMHOLE_OPEN_RATE` | 1.3 | ёмкость, которую станция набирает за микрообновление (10 в день) |
 | `WORMHOLE_STATION_QUEUE` | 1 | сколько червоточин станция открывает одновременно (+ её `ship_wormhole_queue_add`); 0 — без очереди |
 | `OUTPOST_STATION_ONE_JUMP` | 1 | 1 — аванпост в системе со своей станцией червоточин стоит как за один прыжок; 0 — выключено |
+| `PATH_HEURISTIC` | 1 | 1 — оценка A* в поиске пути флотов; 0 — ванильный поиск (для сравнения; уберётся в 1.0) |
 | `WARP_SPEED_PERCENT` | 35 | скорость варп-полёта, % от скорости гипера |
 | `WARP_WINDUP_PER_UNIT` | 1 | разгон, микрообновлений на единицу расстояния |
 | `WARP_WINDDOWN_PER_UNIT` | 8 | торможение, микрообновлений на единицу расстояния |

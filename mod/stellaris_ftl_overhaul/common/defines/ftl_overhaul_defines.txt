@@ -25,6 +25,7 @@ NFTLOverhaul = {
 	WORMHOLE_OPEN_RATE = 1.3
 	WORMHOLE_STATION_QUEUE = 1		# wormholes a station opens at once (+ its ship modifier ship_wormhole_queue_add; the next fleet waits), 0 = no queue
 	OUTPOST_STATION_ONE_JUMP = 1	# 1 = an outpost in a system with an own wormhole station costs influence as one jump away, 0 = off
+	PATH_HEURISTIC = 1	# 1 = fleet path searches of warp / jump drive / wormhole fleets as A* (edge reweighting, the same paths, fewer systems searched), 0 = vanilla
 
 	# Warp base values (1.9); the ship_warp_* modifiers (the drives' own and
 	# other sources) multiply them.

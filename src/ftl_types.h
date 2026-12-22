@@ -113,6 +113,7 @@ enum class ModDefine : int {
     kJumpWindup,               // JUMP_DRIVE_MOVE_WINDUP: windup of a jump drive's normal move, micro updates (1.9: 150)
     kJumpWinddown,             // JUMP_DRIVE_MOVE_WINDDOWN: winddown of a jump drive's normal move, micro updates (1.9: 50)
     kOutpostStationOneJump,    // OUTPOST_STATION_ONE_JUMP: 1 = an outpost in a system with an own wormhole station costs as one jump away, 0 = off
+    kPathHeuristic,            // PATH_HEURISTIC: 1 = fleet searches of warp / jump / wormhole fleets are A* (edge reweighting), 0 = vanilla Dijkstra
     kCount
 };
 const char* ModDefineKey(ModDefine d);

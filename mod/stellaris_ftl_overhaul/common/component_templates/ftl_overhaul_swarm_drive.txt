@@ -1,0 +1,30 @@
+# Stellaris FTL Overhaul: the warp drive of the Prethoryn Scourge (1.9: WARP_DRIVE_3; user decision 2026-12-14). Used
+# only by the Scourge designs (global_ship_designs/000_000_ftl_overhaul_swarm_designs.txt). Values of WARP_DRIVE_3.
+# Available only to the swarm country (potential): the StellarisFTL DLL lets a country to which a warp component is
+# available use the hidden warp anchors; no other country may get it.
+
+utility_component_template = {
+	key = "SWARM_WARP_DRIVE"
+	size = small
+	icon = "GFX_ship_part_ftl_fauna_warp_drive_3"
+	icon_frame = 1
+	power = 0
+	ftl = yes
+	ftl_overhaul_type = warp
+	resources = {
+		category = ship_components
+	}
+	ship_modifier = {
+		ship_warp_range_add = 90
+		ship_warp_speed_mult = 1
+		ship_warp_windup_mult = -0.5
+		ship_warp_winddown_mult = -0.5
+		ship_disengage_opportunities_add = 1
+	}
+	potential = {
+		from = { is_country_type = swarm }
+	}
+	ai_weight = {
+		weight = 1
+	}
+}

@@ -3,6 +3,14 @@ on_game_start = {
 	events = {
 		ftl_mode.1
 		ftl_anchor.1
+		ftl_marauder.1
+	}
+}
+
+# Stellaris FTL Overhaul: dormant marauders neutral to dormant fallen empires (events/ftl_marauder_events.txt)
+on_decade_pulse = {
+	events = {
+		ftl_marauder.1
 	}
 }
 

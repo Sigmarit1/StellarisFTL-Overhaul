@@ -15,6 +15,8 @@
 #include <unordered_map>
 #include <functional>
 #include <map>
+#include <array>
+#include <memory>
 #include <unordered_set>
 #include <algorithm>
 #include <cmath>
@@ -408,7 +410,13 @@ struct Rules {
     // ftl_overhaul_jump_from / _to of the fleet's drive (trigger containers, 0 = none) and the scopes' ids
     std::uintptr_t trig_from = 0, trig_to = 0;
     std::uint32_t country_id = 0xffffffffu, fleet_id = 0xffffffffu;
+    // Edge costs by the fleet itself (unification 2026-12-14; SetRuleCosts): hyperdrive windup / winddown (cost units:
+    // micro updates x 1e5) and hyperlane speed of the fleet (0 = vanilla define cost); wormhole opening time into an
+    // own / a foreign system (cost units).
+    std::int64_t hyper_windup = 0, hyper_winddown = 0, hyper_speed = 0;
+    std::int64_t wh_open_own = 0, wh_open_foreign = 0;
 };
+void SetRuleCosts(Rules* rules, std::uintptr_t fleet);
 // Fills the jump trigger fields of a fleet's rules (defined with the jump trigger code below).
 void SetRuleTriggers(Rules* rules, std::uintptr_t fleet);
 // Fills the trap fields of a fleet's rules (defined with the inhibitor code further below).
@@ -540,6 +548,7 @@ std::uintptr_t* __fastcall HookPathParamsInit(std::uintptr_t* out, std::uintptr_
                owner}};
     t_last.rules.jump = info.jump;
     SetRuleTriggers(&t_last.rules, fleet);
+    SetRuleCosts(&t_last.rules, fleet);
     if (info.type != Ftl::kHyper) FleetTrap(fleet, &t_last.rules.trap_system, &t_last.rules.trap_to);
     return result;
 }
@@ -756,6 +765,7 @@ bool AdoptSearchFleet(std::uintptr_t params, std::uintptr_t forced = 0) {
               {info.type, range, info.type == Ftl::kWarp ? info.warp_speed : 0, info.windup_k + info.winddown_k, owner}};
     t_last.rules.jump = info.jump;
     SetRuleTriggers(&t_last.rules, f);
+    SetRuleCosts(&t_last.rules, f);
     if (info.type != Ftl::kHyper) FleetTrap(f, &t_last.rules.trap_system, &t_last.rules.trap_to);
     return true;
 }
@@ -876,6 +886,20 @@ bool g_ui_last_failed = false;
 
 thread_local std::uintptr_t t_search_params = 0;  // PathParams of the fleet search running on this thread (0 = none)
 
+// A* by edge reweighting (defined with the PathEdgeCost hook below): a target search of a warp / jump / wormhole fleet
+// adds h(to) - h(from) to every edge cost; the found cost is corrected by h(start).
+struct HeurCtx {
+    bool on = false;
+    std::int64_t tx = 0, ty = 0;  // target position (fixed point)
+    std::int64_t h_start = 0;
+};
+thread_local HeurCtx t_heur;
+void HeurBegin(const Rules* rules, std::uintptr_t from, std::uintptr_t to);
+// Edges per target search by FTL kind (0 hyper, 1 warp, 2 jump, 3 wormhole), heuristic on or off: PathEdgeCost calls
+// while a dispatcher search of a fleet runs on this thread (-1 = none).
+thread_local int t_edge_kind = -1;
+std::atomic<long long> g_kind_searches[4] = {}, g_kind_edges[4] = {};
+
 template <int I>
 std::uintptr_t __fastcall HookSearch(std::uintptr_t a1, std::uintptr_t a2, std::uintptr_t a3,
                                      std::uintptr_t a4, std::uintptr_t params, std::uintptr_t a6,
@@ -932,7 +956,26 @@ std::uintptr_t __fastcall HookSearch(std::uintptr_t a1, std::uintptr_t a2, std::
     }
     const std::uintptr_t saved_params = t_search_params;
     t_search_params = match ? params : 0;
+    const HeurCtx saved_heur = t_heur;
+    const int saved_kind = t_edge_kind;
+    t_heur.on = false;
+    t_edge_kind = -1;
+    if constexpr (I >= 5 && I <= 7) {
+        if (match && a1 != 0) {
+            HeurBegin(&t_last.rules, a2, a3);
+            const Rules& rr = t_last.rules;
+            t_edge_kind = rr.ftl == Ftl::kHyper ? 0 : rr.ftl == Ftl::kWormhole ? 3 : rr.jump ? 2 : 1;
+            g_kind_searches[t_edge_kind].fetch_add(1, std::memory_order_relaxed);
+        }
+    }
     const std::uintptr_t r = g_orig_search[I](a1, a2, a3, a4, params, a6, a7, a8);
+    if (t_heur.on && a1 != 0) {
+        // reweighted cost = true cost - h(start); -100000 = no path
+        const auto c = *reinterpret_cast<std::int64_t*>(a1);
+        if (c != -100000) *reinterpret_cast<std::int64_t*>(a1) = c + t_heur.h_start;
+    }
+    t_heur = saved_heur;
+    t_edge_kind = saved_kind;
     t_search_params = saved_params;
     if (day_cacheable) {
         g_day_cache_misses.fetch_add(1, std::memory_order_relaxed);
@@ -970,6 +1013,42 @@ std::uintptr_t __fastcall HookSearch(std::uintptr_t a1, std::uintptr_t a2, std::
     t_active = saved;
     return r;
 }
+
+// ---- "Where to return" searches of a fleet (Fleet::GoMIA and fleet behaviour, 0x140d78650) ----
+// Three nearest-system searches (0x140dac760, fallbacks 0x140dad410, 0x140dae070) with the arguments (out cost,
+// from system, ?, out system, Fleet** fleet, int* ...). They do not go through the dispatcher, so the DLL saw them as
+// searches without a fleet (country exits, anchors at hyperlane cost). Hooked (2026-12-14, unification): PathParams of
+// the fleet are built with PathParams::Init (its hook sets the fleet's rules) and the search runs with them (exits,
+// range, exploration, edge costs of the fleet; warp / wormhole fleets get no hyperlane edges, HookStepTime).
+using HomeSearchFn = std::uintptr_t(__fastcall*)(std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t,
+                                                 std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t);
+HomeSearchFn g_orig_home_search[3] = {};
+std::atomic<long long> g_home_searches{0};
+
+template <int K>
+std::uintptr_t __fastcall HookHomeSearch(std::uintptr_t a1, std::uintptr_t a2, std::uintptr_t a3, std::uintptr_t a4,
+                                         std::uintptr_t a5, std::uintptr_t a6, std::uintptr_t a7, std::uintptr_t a8) {
+    const std::uintptr_t fleet = a5 != 0 ? SafeReadPtr(a5) : 0;
+    if (fleet == 0 || !IsFleetObject(fleet) || g_orig_params_init == nullptr) {
+        return g_orig_home_search[K](a1, a2, a3, a4, a5, a6, a7, a8);
+    }
+    alignas(16) std::uintptr_t params[64] = {};
+    HookPathParamsInit(params, fleet);  // sets t_last (the fleet's rules)
+    const Active saved = t_active;
+    const std::uintptr_t saved_params = t_search_params;
+    const bool match = t_last.fleet == fleet;
+    if (match && t_last.rules.ftl != Ftl::kHyper) SafeForbidHyperlanes(reinterpret_cast<std::uintptr_t>(params));
+    t_active = {match, t_last.rules};
+    t_search_params = match ? reinterpret_cast<std::uintptr_t>(params) : 0;
+    g_home_searches.fetch_add(1, std::memory_order_relaxed);
+    const std::uintptr_t r = g_orig_home_search[K](a1, a2, a3, a4, a5, a6, a7, a8);
+    t_search_params = saved_params;
+    t_active = saved;
+    return r;
+}
+const HomeSearchFn kHomeDetours[3] = {
+    reinterpret_cast<HomeSearchFn>(&HookHomeSearch<0>), reinterpret_cast<HomeSearchFn>(&HookHomeSearch<1>),
+    reinterpret_cast<HomeSearchFn>(&HookHomeSearch<2>)};
 
 using SearchDetour = std::uintptr_t(__fastcall*)(std::uintptr_t, std::uintptr_t, std::uintptr_t,
                                                  std::uintptr_t, std::uintptr_t, std::uintptr_t,
@@ -1187,7 +1266,7 @@ int SafeCompactExits(std::uintptr_t tls, const ExitArray& a, const Rules& rules,
 // stack (ctor 0x1404288f0, dtor 0x1402cf3f0; +0x08 type, +0x10 id, +0x38 from): THIS = system (0x80), FROM = the
 // fleet's owner (4), FROMFROM = the fleet (0x40); container vt + 0x10. Normal moves only (not the vanilla Jump
 // order): exits of our FTL classes whose departure / target system fails are removed. Result cached per day
-// (trigger, system, fleet). Notes: E:\REA\4.6.1\notes.md "Блоки условий компонентов".
+// (trigger, system, fleet). Notes: the author's research notes "Блоки условий компонентов".
 struct JumpTriggers {
     std::uintptr_t from = 0, to = 0;
 };
@@ -1775,9 +1854,9 @@ int SafeCompactExitsNoFleet(std::uintptr_t tls, const ExitArray& a, const Rules*
 bool IsHiddenAnchorPtr(std::uintptr_t b);  // warp anchor held by an ambient object (defined below)
 
 int SafeCompactExitsCountryFtl(std::uintptr_t tls, const ExitArray& a, const game::Pos& from) {
+    (void)from;
     int removed = 0;
     __try {
-        const std::int64_t r = types::ModDefineFixed(types::ModDefine::kNeighborDistance);
         int w = 0;
         for (int i = 0; i < a.count; ++i) {
             const std::uint32_t id = a.data[i];
@@ -1788,11 +1867,7 @@ int SafeCompactExitsCountryFtl(std::uintptr_t tls, const ExitArray& a, const gam
                 if (cls == types::BypassClass::kVanilla) {
                     keep = true;
                 } else if (cls == types::BypassClass::kWarpNode && IsHiddenAnchorPtr(bypass)) {
-                    game::Pos p{};
-                    if (game::SystemPositionById(game::BypassSystemId(bypass), &p)) {
-                        const std::int64_t dx = p.x - from.x, dy = p.y - from.y;
-                        keep = dx * dx + dy * dy <= r * r;
-                    }
+                    keep = true;  // stored anchor links are within NEIGHBOR_DISTANCE already (Links by rules)
                 }
             }
             if (keep) {
@@ -1980,9 +2055,24 @@ void FilterExitsNoFleet(std::uintptr_t system) {
     }
 }
 
+void AppendGeneratedExits(std::uintptr_t system, std::int64_t range, bool stations);  // Links by rules (below)
+extern thread_local int t_gen_n;
+
 void __fastcall HookBuildBypassExits(std::uintptr_t system) {
     {
         g_orig_build_exits(system);
+    }
+    // links longer than NEIGHBOR_DISTANCE are not stored (Links by rules): generated for the searches that can use them
+    t_gen_n = 0;
+    if (t_active.on) {
+        const Rules& r = t_active.rules;
+        if (r.ftl == Ftl::kWarp) AppendGeneratedExits(system, r.warp_range, false);
+        else if (r.ftl == Ftl::kWormhole) AppendGeneratedExits(system, INT64_MAX, true);
+    } else if (t_conquest.on) {
+        const bool warp = t_conquest.rules.ftl == Ftl::kWarp;
+        AppendGeneratedExits(system, warp ? t_conquest.rules.warp_range : INT64_MAX, !warp);
+    } else if (t_country_ctx.on && t_country_ctx.wormhole && !t_country_ctx.ftl) {
+        AppendGeneratedExits(system, t_country_ctx.wormhole_range, true);
     }
     if (!t_active.on) {
         FilterExitsNoFleet(system);
@@ -2006,9 +2096,11 @@ void __fastcall HookBuildBypassExits(std::uintptr_t system) {
     t_exit_times.system = system;
     t_exit_times.count = 0;
     int removed = -2;
-    if (rules.ftl == Ftl::kWarp) removed = FilterWarpExitsCached(system, tls, a, rules, &out_of_range);
-    if (removed == -2) {
-        removed = SafeCompactExits(tls, a, rules, have_from ? &from : nullptr, &out_of_range, &t_exit_times);
+    {
+        if (rules.ftl == Ftl::kWarp) removed = FilterWarpExitsCached(system, tls, a, rules, &out_of_range);
+        if (removed == -2) {
+            removed = SafeCompactExits(tls, a, rules, have_from ? &from : nullptr, &out_of_range, &t_exit_times);
+        }
     }
     if (rules.trap_system != 0xffffffffu && rules.trap_system == t_from_system) {
         const int trapped = SafeTrapFilter(tls, rules, &t_exit_times);
@@ -2909,7 +3001,117 @@ bool SafeAnchorEdgeCost(std::uintptr_t system, int edge, std::int64_t* cost) {
     }
 }
 
+// ---- Edge costs by the fleet (unification 2026-12-14) ----
+// Every edge = windup + transit + winddown of the fleet on that kind of edge:
+// - hyperlane of a hyperdrive fleet: the vanilla EdgeCost takes HYPERLANE_WINDUP (no modifiers, no winddown) and the
+//   define speed; the fleet's real values: windup = HYPERLANE_WINDUP x (1 + fleet modifier 0x58), winddown =
+//   HYPERLANE_WINDDOWN x (1 + modifier 0x59) (Movement windup 0x140f4f920 / winddown 0x140f50000, modifier getter
+//   0x140f4df60(out, fleet, index, tooltip)), transit = lane length / the fleet's hyperlane speed (0x140f4e540);
+// - warp / jump drive: HookStepTime below (distance windup + flight + winddown);
+// - wormhole fleet through an anchor / a station: + the opening time of the wormhole by this fleet (capacity
+//   WORMHOLE_BASE_CAPACITY + fleet size, x WORMHOLE_FOREIGN_CAPACITY_MULT into a system not owned by the owner; rate
+//   WORMHOLE_OPEN_RATE x (1 + country_wormhole_open_speed_mult)); the station queue is not in the path cost.
+using FleetModifierFn = std::int64_t*(__fastcall*)(std::int64_t* out, std::uintptr_t fleet, int index, std::uintptr_t tooltip);
+FleetModifierFn g_fleet_modifier = nullptr;
+std::uintptr_t g_hyper_winddown_var = 0;  // HYPERLANE_WINDDOWN (NShip), registered next to HYPERLANE_WINDUP
+
+std::int64_t SafeFleetModifier(std::uintptr_t fleet, int index) {
+    __try {
+        std::int64_t v = 0;
+        g_fleet_modifier(&v, fleet, index, 0);
+        return v;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
+void SetRuleCosts(Rules* rules, std::uintptr_t fleet) {
+    rules->hyper_windup = rules->hyper_winddown = rules->hyper_speed = 0;
+    rules->wh_open_own = rules->wh_open_foreign = 0;
+    if (fleet == 0) return;
+    if (rules->ftl == Ftl::kHyper && g_fleet_modifier != nullptr && g_edge_cost_base_var != 0 && g_hyper_winddown_var != 0 &&
+        g_fleet_speed != nullptr) {
+        const std::int64_t wu = static_cast<std::int64_t>(SafeReadPtr(g_edge_cost_base_var));
+        const std::int64_t wd = static_cast<std::int64_t>(SafeReadPtr(g_hyper_winddown_var));
+        std::int64_t speed = SafeFleetSpeed(fleet);
+        if (wu >= 0 && wd >= 0 && speed > 0 && speed != 0xffffffff) {
+            const std::int64_t mu = SafeFleetModifier(fleet, 0x58), md = SafeFleetModifier(fleet, 0x59);
+            const std::int64_t a = wu / 100000 * (100000 + mu) + wu % 100000 * (100000 + mu) / 100000;
+            const std::int64_t b = wd / 100000 * (100000 + md) + wd % 100000 * (100000 + md) / 100000;
+            rules->hyper_windup = a > 0 ? a : 0;
+            rules->hyper_winddown = b > 0 ? b : 0;
+            rules->hyper_speed = speed;
+        }
+    }
+    if (rules->ftl == Ftl::kWormhole && rules->owner != 0xffffffffu) {
+        const std::int64_t required = types::ModDefineFixed(types::ModDefine::kWormholeBaseCapacity) +
+                                      game::FleetWormholeSize(fleet) * types::kFixedOne;
+        const std::int64_t foreign = required / 1000 * types::ModDefineFixed(types::ModDefine::kWormholeForeignMult) / 100;
+        const std::int64_t mult = game::CountryModifier(rules->owner, "country_wormhole_open_speed_mult");
+        const std::int64_t base_rate = types::ModDefineFixed(types::ModDefine::kWormholeOpenRate);
+        std::int64_t rate = base_rate + base_rate / 1000 * mult / 100;
+        if (rate < 1000) rate = 1000;
+        rules->wh_open_own = (required + rate - 1) / rate * 100000;
+        rules->wh_open_foreign = (foreign + rate - 1) / rate * 100000;
+    }
+}
+
+// Cost of edge `edge` of `system` by the fleet's own numbers (true = *out set).
+bool SafeFleetEdgeCost(std::uintptr_t system, int edge, const Rules& rules, std::int64_t* out) {
+    __try {
+        const int lanes = *reinterpret_cast<const int*>(system + 0x65c);
+        if (rules.ftl == Ftl::kHyper && rules.hyper_speed > 0 && edge >= 0 && edge < lanes) {
+            const std::uintptr_t data = *reinterpret_cast<const std::uintptr_t*>(system + 0x650);
+            if (data == 0) return false;
+            const std::int64_t len = *reinterpret_cast<const std::int64_t*>(data + static_cast<std::uintptr_t>(edge) * 0x20 + 0x10);
+            *out = rules.hyper_windup + rules.hyper_winddown + 100000 + len * 100000 / rules.hyper_speed;
+            return true;
+        }
+        if (rules.ftl == Ftl::kWormhole && edge >= lanes && rules.wh_open_own > 0) {
+            const std::uint32_t id = SafeTlsExitId(edge - lanes);
+            const std::uintptr_t b = game::BypassFromId(id);
+            if (b == 0) return false;
+            const types::BypassClass cls = types::ClassifyBypassType(game::BypassType(b));
+            if (cls != types::BypassClass::kWarpNode && cls != types::BypassClass::kWormholeStation) return false;
+            const std::uint32_t to = cls == types::BypassClass::kWormholeStation ? BypassOwnerSystemId(b) : game::BypassSystemId(b);
+            *out += game::SystemOwnerId(to) == rules.owner ? rules.wh_open_own : rules.wh_open_foreign;
+            return true;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    return false;
+}
+
+// Country path cache A with A* (defined with the heuristic below): reweighting of a cache A search and the true costs of
+// the found path's nodes before the game stores its sub-paths.
+struct CountryHeur {
+    bool on = false;
+    std::int64_t tx = 0, ty = 0, h_start = 0;
+};
+thread_local CountryHeur t_cheur;
+std::int64_t CountryHeurH(std::uintptr_t system);
+std::uint32_t StepTargetSystem(std::uintptr_t system, int edge);
+std::atomic<long long> g_cheur_negative{0};
+std::int64_t* StepTimeInner(std::int64_t* out, std::uintptr_t system, std::uintptr_t x, int edge);
+
 std::int64_t* __fastcall HookStepTime(std::int64_t* out, std::uintptr_t system, std::uintptr_t x, int edge) {
+    std::int64_t* r = StepTimeInner(out, system, x, edge);
+    if (t_cheur.on && !t_active.on && out != nullptr && system != 0 && *out < kForbiddenEdgeCost) {
+        const std::uint32_t to = StepTargetSystem(system, edge);
+        const std::uintptr_t tsys = to != 0xffffffffu ? game::SystemFromId(to) : 0;
+        if (tsys != 0) {
+            const std::int64_t c = *out + CountryHeurH(tsys) - CountryHeurH(system);
+            if (c < 0 && g_cheur_negative.fetch_add(1, std::memory_order_relaxed) < 20) {
+                FTL_LOG("path heuristic (country): negative edge 0x%08x -> 0x%08x: cost %lld", game::SystemId(system), to,
+                        static_cast<long long>(*out));
+            }
+            *out = c > 0 ? c : 0;
+        }
+    }
+    return r;
+}
+
+std::int64_t* StepTimeInner(std::int64_t* out, std::uintptr_t system, std::uintptr_t x, int edge) {
     std::int64_t* r = g_orig_step_time(out, system, x, edge);
     if (!t_active.on && out != nullptr && system != 0 && g_edge_cost_base_var != 0) {
         // search without a fleet (country path caches, ...): a hidden anchor edge costs like a hyperlane of the
@@ -2927,6 +3129,12 @@ std::int64_t* __fastcall HookStepTime(std::int64_t* out, std::uintptr_t system, 
             }
         }
         if (SafeAnchorEdgeCost(system, edge, &c)) *out = c;
+        return r;
+    }
+    if (t_active.on && out != nullptr && system != 0 && SafeFleetEdgeCost(system, edge, t_active.rules, out)) return r;
+    if (t_active.on && out != nullptr && system != 0 && t_active.rules.ftl != Ftl::kHyper &&
+        edge < static_cast<int>(SafeReadPtr(system + 0x65c) & 0xffffffffu)) {
+        *out = kForbiddenEdgeCost;  // a warp / wormhole fleet has no hyperlanes (searches not reading the lane flag)
         return r;
     }
     if (!t_active.on || t_active.rules.ftl != Ftl::kWarp || t_active.rules.warp_speed <= 0 ||
@@ -3159,6 +3367,7 @@ struct NeighborList {
     std::vector<std::uint32_t> ids;  // sorted ascending (same order as the game's connection lists)
     std::vector<std::int64_t> d2;    // squared distance between the systems (fixed point)
     std::vector<std::int64_t> dist;  // exact integer distance (fixed point)
+    std::vector<std::uint32_t> stored;  // ids within NEIGHBOR_DISTANCE (the stored links: Links by rules), sorted
 };
 struct NeighborCache {
     std::uintptr_t type = 0;
@@ -3719,12 +3928,13 @@ std::uint32_t BypassOwnerSystemId(std::uintptr_t b) {
     return static_cast<std::uint32_t>(SafeReadPtr(coord + 0x20) & 0xffffffffu);
 }
 
+std::int64_t StoredLinkRange();
+
 void BuildNeighbors(NeighborCache& c) {
     struct Item {
         std::uint32_t id;
         game::Pos pos;
         int island;
-        bool station;  // a wormhole station is in its system
         std::uint32_t sys;
     };
     BuildIslands(g_islands);
@@ -3737,25 +3947,12 @@ void BuildNeighbors(NeighborCache& c) {
             const std::uintptr_t b = SafeReadPtr(entries + static_cast<std::uintptr_t>(i) * 0x10 + 8);
             if (b == 0 || SafeReadPtr(b + 0x50) != c.type) continue;
             const std::uint32_t sys = BypassOwnerSystemId(b);
-            Item it{static_cast<std::uint32_t>(SafeReadPtr(b + 8)), {}, IslandOfLocked(sys), false, sys};
+            Item it{static_cast<std::uint32_t>(SafeReadPtr(b + 8)), {}, IslandOfLocked(sys), sys};
             if (game::SystemPositionById(sys, &it.pos)) items.push_back(it);
         }
     }
     const std::int64_t warp_r = types::LinkRange(c.type);
     c.own_range = types::ClassifyBypassType(c.type) == types::BypassClass::kWarpOwnRange;
-    // Anchors also link to the anchors within kMaxWormholeRange of a wormhole station
-    // system, both ways (one end of a wormhole jump is always a station system).
-    int station_items = 0;
-    if (!c.own_range) {
-        EnsureStations();
-        AcquireSRWLockShared(&g_st_lock);
-        for (Item& it : items) {
-            it.station = g_st_by_system.count(it.sys) != 0;
-            station_items += it.station ? 1 : 0;
-        }
-        ReleaseSRWLockShared(&g_st_lock);
-    }
-    (void)station_items;
     const std::int64_t r = warp_r;
     std::unordered_map<std::int64_t, std::vector<int>> grid;
     auto cell_of = [r](std::int64_t v) { return v >= 0 ? v / r : -((-v + r - 1) / r); };
@@ -3765,6 +3962,7 @@ void BuildNeighbors(NeighborCache& c) {
     }
     c.neighbors.clear();
     long long cross_island = 0;
+    const std::int64_t nd_near = StoredLinkRange();
     for (const Item& a : items) {
         NeighborList& out = c.neighbors[a.id];
         std::vector<std::pair<std::uint32_t, std::int64_t>> found;
@@ -3796,6 +3994,7 @@ void BuildNeighbors(NeighborCache& c) {
             out.ids.push_back(f.first);
             out.d2.push_back(f.second);
             out.dist.push_back(static_cast<std::int64_t>(ISqrt(static_cast<std::uint64_t>(f.second))));
+            if (f.second <= nd_near * nd_near) out.stored.push_back(f.first);
         }
     }
     g_neighbor_rebuilds.fetch_add(1, std::memory_order_relaxed);
@@ -3838,6 +4037,263 @@ void WithNeighbors(std::uintptr_t type, std::uint32_t id, Fn&& fn) {
             cache->signature = sig;
         }
         ReleaseSRWLockExclusive(&g_nb_lock);
+    }
+}
+
+// Same as WithNeighbors, with the whole list (ids, squared distances, distances).
+template <typename Fn>
+void WithNeighborList(std::uintptr_t type, std::uint32_t id, Fn&& fn) {
+    const long long sig = NeighborSignature();
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        AcquireSRWLockShared(&g_nb_lock);
+        for (const NeighborCache& c : g_nb_caches) {
+            if (c.type == type && c.signature == sig) {
+                const auto it = c.neighbors.find(id);
+                if (it != c.neighbors.end()) fn(it->second);
+                ReleaseSRWLockShared(&g_nb_lock);
+                return;
+            }
+        }
+        ReleaseSRWLockShared(&g_nb_lock);
+        WithNeighbors(type, id, [](const std::uint32_t*, std::size_t) {});  // builds the cache
+    }
+}
+
+// ---- Links by rules (user decision 2026-12-19: "neighbour links up to 30") ----
+// The game stores for every bypass its links (+0x40 ids, +0x4c count; all links +0x28 / +0x34) and copies them into the
+// path search exits (BuildBypassExits), the route pair (ResolveBypassPair), BFS "systems by jumps", AI claims / war
+// planning, auto orders, ForEachNeighbour (the author's research notes "Читатели списка связей байпаса"). Stored links of
+// warp anchors and wormhole stations: only the neighbour links (systems within NEIGHBOR_DISTANCE) - the mod's
+// neighbour rule, so the game's BFS / claims / auto orders count jumps of up to NEIGHBOR_DISTANCE. Longer links (up to
+// the anchor type's link range / WORMHOLE_MAX_RANGE) are generated where a fleet needs them: the path search exits
+// (AppendGeneratedExits), the route pair, the AI fleet target BFS (ForEachLink).
+std::atomic<long long> g_gen_exit_calls{0}, g_gen_exits{0};
+
+std::int64_t StoredLinkRange() {
+    const std::int64_t nd = types::ModDefineFixed(types::ModDefine::kNeighborDistance);
+    return nd > 0 ? nd : 0;
+}
+
+bool RuleLinked(std::uintptr_t b) {
+    const types::BypassClass c = types::ClassifyBypassType(game::BypassType(b));
+    return c == types::BypassClass::kWarpNode || c == types::BypassClass::kWormholeStation;
+}
+
+// Squared distance of a station-anchor link (-1: not linkable: same system or another hyperlane island).
+std::int64_t StationAnchorD2(std::uintptr_t station, std::uintptr_t anchor) {
+    if (station == 0 || anchor == 0 || station == anchor) return -1;
+    const std::uint32_t ss = BypassOwnerSystemId(station);
+    const std::uint32_t as = game::BypassSystemId(anchor) != 0xffffffffu ? game::BypassSystemId(anchor)
+                                                                      : BypassOwnerSystemId(anchor);
+    if (ss == as) return -1;
+    game::Pos a{}, b{};
+    if (!game::SystemPositionById(ss, &a) || !game::SystemPositionById(as, &b)) return -1;
+    AcquireSRWLockShared(&g_nb_lock);
+    const bool same = SameIslandLocked(IslandOfLocked(ss), IslandOfLocked(as));
+    ReleaseSRWLockShared(&g_nb_lock);
+    if (!same) return -1;
+    const std::int64_t dx = b.x - a.x, dy = b.y - a.y;
+    return dx * dx + dy * dy;
+}
+
+// Warp anchor (warp node, not an own-range type) of a system, 0 if none.
+std::uintptr_t AnchorOfSystem(std::uint32_t sys_id) {
+    const std::uintptr_t s = game::SystemFromId(sys_id);
+    if (s == 0) return 0;
+    const std::uintptr_t ids = SafeReadPtr(s + 0x670);
+    const int n = static_cast<int>(SafeReadPtr(s + 0x67c) & 0xffffffffu);
+    for (int i = 0; i < n && i < 256 && ids != 0; ++i) {
+        const std::uintptr_t b =
+            game::BypassFromId(static_cast<std::uint32_t>(SafeReadPtr(ids + 4 * static_cast<std::uintptr_t>(i)) & 0xffffffffu));
+        if (b != 0 && types::ClassifyBypassType(game::BypassType(b)) == types::BypassClass::kWarpNode) return b;
+    }
+    return 0;
+}
+
+// Wormhole station bypass ids, sorted; rebuilt when the stations change.
+const std::vector<std::uint32_t>& SortedStationIds() {
+    thread_local std::vector<std::uint32_t> ids;
+    thread_local long long sig = -1;
+    const long long now = StationSignature();
+    if (now != sig) {
+        EnsureStations();
+        ids.clear();
+        AcquireSRWLockShared(&g_st_lock);
+        for (const auto& kv : g_st_by_system) ids.insert(ids.end(), kv.second.begin(), kv.second.end());
+        ReleaseSRWLockShared(&g_st_lock);
+        std::sort(ids.begin(), ids.end());
+        sig = now;
+    }
+    return ids;
+}
+
+// Calls fn(id) for the active links of `b` that are not stored: longer than NEIGHBOR_DISTANCE, at most `range`
+// (anchor -> anchor of its type within the type's link range, anchor <-> station within WORMHOLE_MAX_RANGE).
+template <typename Fn>
+void ForEachGeneratedLink(std::uintptr_t b, std::int64_t range, bool stations, Fn&& fn) {
+    if (b == 0) return;
+    const std::int64_t nd = StoredLinkRange();
+    if (range <= nd) return;
+    const std::int64_t nd2 = nd * nd;
+    const std::int64_t r2 = range < 3037000499LL ? range * range : INT64_MAX;
+    const std::uintptr_t type = game::BypassType(b);
+    const types::BypassClass cls = types::ClassifyBypassType(type);
+    if (cls == types::BypassClass::kWarpNode) {
+        const auto self = static_cast<std::uint32_t>(SafeReadPtr(b + 8) & 0xffffffffu);
+        WithNeighborList(type, self, [&](const NeighborList& l) {
+            for (std::size_t k = 0; k < l.ids.size(); ++k) {
+                if (l.d2[k] <= nd2 || l.d2[k] > r2) continue;
+                const std::uintptr_t c = game::BypassFromId(l.ids[k]);
+                if (c == 0 || (SafeReadPtr(c + 0x68) & 0xff) == 0) continue;
+                fn(l.ids[k]);
+            }
+        });
+        // anchor -> wormhole stations (only for the searches that can use stations)
+        if (!stations) return;
+        const std::vector<std::uint32_t>& st = SortedStationIds();
+        if (st.empty()) return;
+        const std::int64_t mw = MaxWormholeRange();
+        for (std::uint32_t id : st) {
+            const std::uintptr_t s = game::BypassFromId(id);
+            if (s == 0 || (SafeReadPtr(s + 0x68) & 0xff) == 0) continue;
+            const std::int64_t d2 = StationAnchorD2(s, b);
+            if (d2 <= nd2 || d2 > r2 || d2 > mw * mw) continue;
+            fn(id);
+        }
+    } else if (cls == types::BypassClass::kWormholeStation) {
+        // station -> anchors: the neighbours of the anchor of the station's system
+        const std::uintptr_t a = AnchorOfSystem(BypassOwnerSystemId(b));
+        if (a == 0) return;
+        const std::int64_t mw = MaxWormholeRange();
+        const std::int64_t m2 = r2 < mw * mw ? r2 : mw * mw;
+        WithNeighborList(game::BypassType(a), static_cast<std::uint32_t>(SafeReadPtr(a + 8) & 0xffffffffu),
+                         [&](const NeighborList& l) {
+                             for (std::size_t k = 0; k < l.ids.size(); ++k) {
+                                 if (l.d2[k] <= nd2 || l.d2[k] > m2) continue;
+                                 const std::uintptr_t c = game::BypassFromId(l.ids[k]);
+                                 if (c == 0 || (SafeReadPtr(c + 0x68) & 0xff) == 0) continue;
+                                 fn(l.ids[k]);
+                             }
+                         });
+    }
+}
+
+// All active links of `b` up to `range`: the stored ones, then the generated ones.
+template <typename Fn>
+void ForEachLink(std::uintptr_t b, std::int64_t range, bool stations, Fn&& fn) {
+    if (b == 0) return;
+    const int n = static_cast<int>(SafeReadPtr(b + 0x4c) & 0xffffffffu);
+    const std::uintptr_t links = SafeReadPtr(b + 0x40);
+    for (int j = 0; j < n && j < 65536 && links != 0; ++j) {
+        fn(static_cast<std::uint32_t>(SafeReadPtr(links + 4 * static_cast<std::uintptr_t>(j)) & 0xffffffffu));
+    }
+    if (RuleLinked(b)) ForEachGeneratedLink(b, range, stations, fn);
+}
+
+// Generated links of the system whose exits were built last on this thread (per bypass: its active link list object
+// b + 0x38 and the generated ids, sorted). The search edge checks (0x140f89580 and the other search families) accept a
+// bypass exit only if some bypass of the system has it in its active link list (contains 0x1406f3040): the hook of
+// that function also accepts these ids.
+struct GenLinks {
+    std::uintptr_t list = 0;
+    const std::vector<std::uint32_t>* ids = nullptr;  // sorted, owned by t_gen_cache
+};
+thread_local GenLinks t_gen[8];
+thread_local int t_gen_n = 0;
+std::atomic<long long> g_gen_contains{0};
+
+using LinkContainsFn = std::uint64_t(__fastcall*)(std::uintptr_t list, const std::uint32_t* id);
+LinkContainsFn g_orig_link_contains = nullptr;
+std::uintptr_t g_link_contains_addr = 0;
+
+std::uint64_t __fastcall HookLinkContains(std::uintptr_t list, const std::uint32_t* id) {
+    const std::uint64_t r = g_orig_link_contains(list, id);
+    if ((r & 0xff) != 0 || t_gen_n == 0 || id == nullptr) return r;
+    for (int k = 0; k < t_gen_n; ++k) {
+        if (t_gen[k].list != list) continue;
+        if (t_gen[k].ids != nullptr && std::binary_search(t_gen[k].ids->begin(), t_gen[k].ids->end(), *id)) {
+            thread_local int pending = 0;
+            if (++pending >= 4096) {
+                g_gen_contains.fetch_add(pending, std::memory_order_relaxed);
+                pending = 0;
+            }
+            return 1;
+        }
+        break;
+    }
+    return r;
+}
+
+// BuildBypassExits' insert into the thread's exit array: insert(array, position, ids, count).
+using ExitInsertFn = void*(__fastcall*)(std::uintptr_t array, int pos, const std::uint32_t* ids, int count);
+ExitInsertFn g_exit_insert = nullptr;
+
+bool SafeExitInsert(std::uintptr_t tls, const std::uint32_t* ids, int count) {
+    __try {
+        const int at = *reinterpret_cast<const int*>(tls + kTlsExitCount);
+        g_exit_insert(tls + kTlsExitData - 0x08, at, ids, count);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// Adds to the exits of `system` (after the game's BuildBypassExits) the generated links of its anchors / stations up
+// to `range`; the exit filters then apply the fleet's rules as before.
+void AppendGeneratedExits(std::uintptr_t system, std::int64_t range, bool stations) {
+    if (g_exit_insert == nullptr || system == 0 || range <= StoredLinkRange()) return;
+    const std::uintptr_t tls = game::ExeTlsBlock();
+    if (tls == 0) return;
+    // per-thread cache of the generated lists: (bypass id, range in whole units, stations) -> sorted ids; cleared when the
+    // bypasses / stations change or every 30 days (the activity of a bypass is read when a list is built)
+    struct GenCache {
+        long long sig = -1;
+        std::int64_t date = -1;
+        std::unordered_map<std::uint64_t, std::vector<std::uint32_t>> lists;
+    };
+    thread_local GenCache cache;
+    const long long sig = NeighborSignature() * 31 + StationSignature();
+    const std::int64_t date = SafeGameDate() / 30;  // a month: a daily clear made nearly every lookup a miss
+    if (cache.sig != sig || cache.date != date) {
+        cache.lists.clear();
+        cache.sig = sig;
+        cache.date = date;
+    }
+    const std::int64_t units = range / types::kFixedOne;
+    const std::uint64_t range_key = static_cast<std::uint64_t>(units < 0x3fffffff ? units : 0x3fffffff);
+    const std::uintptr_t ids = SafeReadPtr(system + 0x670);
+    const int n = static_cast<int>(SafeReadPtr(system + 0x67c) & 0xffffffffu);
+    long long added = 0;
+    for (int i = 0; i < n && i < 256 && ids != 0; ++i) {
+        const auto bid = static_cast<std::uint32_t>(SafeReadPtr(ids + 4 * static_cast<std::uintptr_t>(i)) & 0xffffffffu);
+        const std::uintptr_t b = game::BypassFromId(bid);
+        if (b == 0 || !RuleLinked(b)) continue;
+        const std::uint64_t key = (static_cast<std::uint64_t>(bid) << 32) | (range_key << 1) | (stations ? 1u : 0u);
+        auto it = cache.lists.find(key);
+        if (it == cache.lists.end()) {
+            std::vector<std::uint32_t> v;
+            ForEachGeneratedLink(b, range, stations, [&](std::uint32_t id) { v.push_back(id); });
+            std::sort(v.begin(), v.end());
+            it = cache.lists.emplace(key, std::move(v)).first;
+        }
+        const std::vector<std::uint32_t>& v = it->second;
+        if (v.empty()) continue;
+        if (t_gen_n < 8) {
+            GenLinks& g = t_gen[t_gen_n++];
+            g.list = b + 0x38;
+            g.ids = &v;
+        }
+        if (SafeExitInsert(tls, v.data(), static_cast<int>(v.size()))) added += static_cast<long long>(v.size());
+    }
+    if (added > 0) {
+        thread_local long long calls = 0, exits = 0;
+        ++calls;
+        exits += added;
+        if (calls >= 4096) {
+            g_gen_exit_calls.fetch_add(calls, std::memory_order_relaxed);
+            g_gen_exits.fetch_add(exits, std::memory_order_relaxed);
+            calls = exits = 0;
+        }
     }
 }
 
@@ -3929,10 +4385,444 @@ int FilterWarpExitsCached(std::uintptr_t system, std::uintptr_t tls, const ExitA
     return result;
 }
 
+// ---- A* for warp / jump / wormhole fleet searches: edge reweighting (user decision 2026-12-14) ----
+// The vanilla fleet searches are Dijkstra (h = 0; the author's research notes "Поиск пути"): a warp fleet expanded ~300
+// systems for one jump. PathEdgeCost 0x140f8a220(out, from, to, edge, params) is hooked: inside a target search
+// (dispatcher copies, HookSearch 5..7) of a warp / jump / wormhole fleet it returns c + h(to) - h(from); Dijkstra then
+// expands in A* order (g + h) and finds the same shortest path; HookSearch adds h(start) to the found cost. Every FTL
+// type (2026-12-14: hyperspace too - one algorithm, only the edges and the estimate's numbers differ).
+// h must be consistent (h(u) <= c(u,v) + h(v)):
+//   F(d) = ceil(d / R) x C + slope(d) x 0.999 - R: the fleet's jump range (wormholes: the largest station range), C: the
+//   least cost of one jump (bypass base 1e5; jump drives + their fixed windup / winddown), slope: the distance part of a
+//   jump (warp: flight + windup / winddown by distance; jump drive: flight; wormholes: 0); every anchor / station edge
+//   is at most R long; 0.999 absorbs the integer rounding.
+//   Teleports (systems with a bypass that is no anchor / station: gateways, L-gates, natural wormholes, gate links,
+//   own-range warp types, relays) may jump farther than R almost free: h = min(F(D), F(dE) + F(dT)), D = distance to
+//   the target, dE = to the nearest teleport system, dT = from the target to its nearest teleport system.
+// Danger x2 and storms only raise costs. Searches without one target and the country caches keep h = 0.
+std::uintptr_t g_main_search_addr = 0;  // main dispatcher search copy (4.6.2 0x140f831c0)
+using PathEdgeCostFn = std::int64_t*(__fastcall*)(std::int64_t* out, std::uintptr_t from, std::uintptr_t to, int edge,
+                                                  std::uintptr_t params);
+PathEdgeCostFn g_orig_path_edge_cost = nullptr;
+std::atomic<long long> g_heur_searches{0}, g_heur_edges{0}, g_heur_negative{0};
+
+struct HeurRules {
+    std::int64_t range = 0;   // fixed point
+    std::int64_t per_jump = 0;
+    Rules rules{};
+    int kind = 0;             // 1 warp, 2 jump drive, 3 wormhole, 4 hyperspace
+    std::uintptr_t anchor_type = 0;
+    std::int64_t lane_ratio = 1000000;  // hyperspace: least stored length / straight distance (x 1e6)
+};
+thread_local HeurRules t_heur_rules;
+thread_local std::unordered_map<std::uint32_t, std::int64_t> t_heur_cache;
+thread_local std::int64_t t_heur_dt = -1;  // target -> nearest teleport (fixed point), -1 = none
+
+SRWLOCK g_tele_lock = SRWLOCK_INIT;
+
+std::uint32_t g_tele_count = 0xffffffffu;
+std::int64_t g_tele_date = -2;
+std::uintptr_t g_anchor_type_ptr = 0;
+
+// Teleport systems per FTL kind (0 hyperspace, 1 warp, 2 jump drive, 3 wormholes: only bypasses the fleet may use,
+// ftl_overhaul_users) and each system's distance to the nearest one; rebuilt when the bypass table size or the day
+// changes. The anchor type is kept for the warp slope.
+struct TeleSet {
+    std::vector<game::Pos> pos;
+    std::unordered_map<std::uint32_t, std::int64_t> dist;
+};
+std::shared_ptr<const std::array<TeleSet, 5>> g_tele4;
+thread_local std::shared_ptr<const std::array<TeleSet, 5>> t_heur_tele4;
+thread_local int t_heur_kind_index = 0;
+
+std::shared_ptr<const std::array<TeleSet, 5>> TeleportSystems() {
+    const std::uintptr_t table = SafeReadPtr(game::BypassTableVar());
+    const auto count = table ? static_cast<std::uint32_t>(SafeReadPtr(table + 0x20) & 0xffffffffu) : 0u;
+    const std::int64_t date = SafeGameDate();
+    AcquireSRWLockShared(&g_tele_lock);
+    if (g_tele4 && g_tele_count == count && g_tele_date == date) {
+        auto r = g_tele4;
+        ReleaseSRWLockShared(&g_tele_lock);
+        return r;
+    }
+    ReleaseSRWLockShared(&g_tele_lock);
+    auto sets = std::make_shared<std::array<TeleSet, 5>>();
+    std::array<std::unordered_set<std::uint32_t>, 5> seen;
+    std::unordered_map<std::string, int> by_type;
+    std::uintptr_t anchor_type = 0;
+    const Ftl kinds[4] = {Ftl::kHyper, Ftl::kWarp, Ftl::kWarp, Ftl::kWormhole};
+    const bool jumps[4] = {false, false, true, false};
+    const std::uintptr_t entries = table ? SafeReadPtr(table + 0x18) : 0;
+    for (std::uint32_t i = 0; i < count && entries != 0; ++i) {
+        const std::uintptr_t b = SafeReadPtr(entries + static_cast<std::uintptr_t>(i) * 0x10 + 8);
+        if (b == 0 || (SafeReadPtr(b + 0x68) & 0xff) == 0) continue;
+        const std::uintptr_t type = SafeReadPtr(b + 0x50);
+        const types::BypassClass cls = types::ClassifyBypassType(type);
+        if (cls == types::BypassClass::kWarpNode) {
+            if (anchor_type == 0) anchor_type = type;
+            continue;
+        }
+        if (cls == types::BypassClass::kWormholeStation) {
+            // country searches (set 4): a station links far almost free
+            const std::uint32_t ssys = BypassOwnerSystemId(b);
+            game::Pos sp{};
+            if (ssys != 0xffffffffu && seen[4].insert(ssys).second && game::SystemPositionById(ssys, &sp)) (*sets)[4].pos.push_back(sp);
+            continue;
+        }
+        const std::uint32_t sys = game::BypassSystemId(b);
+        if (sys == 0xffffffffu) continue;
+        game::Pos p{};
+        bool have = false;
+        if (seen[4].insert(sys).second && game::SystemPositionById(sys, &p)) (*sets)[4].pos.push_back(p);
+        for (int k = 0; k < 4; ++k) {
+            if (!types::BypassUsableBy(type, kinds[k], jumps[k]) || !seen[k].insert(sys).second) continue;
+            if (!have) {
+                if (!game::SystemPositionById(sys, &p)) break;
+                have = true;
+                ++by_type[game::BypassTypeKey(type)];
+            }
+            (*sets)[k].pos.push_back(p);
+        }
+    }
+    ForEachSystem([&](std::uintptr_t sysp) {
+        const auto id = static_cast<std::uint32_t>(SafeReadPtr(sysp + 8) & 0xffffffffu);
+        game::Pos p{};
+        if (!game::SystemPositionById(id, &p)) return;
+        for (int k = 0; k < 5; ++k) {
+            if ((*sets)[k].pos.empty()) continue;
+            std::int64_t best2 = -1;
+            for (const game::Pos& e : (*sets)[k].pos) {
+                const std::int64_t dx = e.x - p.x, dy = e.y - p.y;
+                const std::int64_t d2 = dx * dx + dy * dy;
+                if (best2 < 0 || d2 < best2) best2 = d2;
+            }
+            (*sets)[k].dist[id] = static_cast<std::int64_t>(ISqrt(static_cast<std::uint64_t>(best2)));
+        }
+    });
+    static std::atomic<int> logs{0};
+    if (logs.fetch_add(1, std::memory_order_relaxed) < 3) {
+        std::string types_text;
+        for (const auto& kv : by_type) types_text += kv.first + " " + std::to_string(kv.second) + ", ";
+        FTL_LOG("path heuristic: teleport systems hyper %zu, warp %zu, jump %zu, wormhole %zu; types: %s", (*sets)[0].pos.size(),
+                (*sets)[1].pos.size(), (*sets)[2].pos.size(), (*sets)[3].pos.size(), types_text.c_str());
+    }
+    AcquireSRWLockExclusive(&g_tele_lock);
+    g_tele4 = sets;
+    g_tele_count = count;
+    g_tele_date = date;
+    if (anchor_type != 0) g_anchor_type_ptr = anchor_type;
+    ReleaseSRWLockExclusive(&g_tele_lock);
+    return sets;
+}
+
+std::int64_t AnchorCostFromLength(std::int64_t len);
+
+// Longest hyperlane of the galaxy (system + 0x650 lanes, 0x20 each, length + 0x10; fixed point as the positions -
+// checked in the log), cached per galaxy and hyperlane total. 0 = unknown.
+SRWLOCK g_lmax_lock = SRWLOCK_INIT;
+std::int64_t g_lmax = 0;
+std::uint64_t g_lmax_key = 0;
+
+// The hyperlane length the game stores (+ 0x10) is a little shorter than the straight distance (2400000 vs 2400870):
+// the estimate uses the straight distance, so it needs the least ratio length / straight distance of the galaxy and
+// the longest hyperlane by straight distance (R). Ratio x 1e6.
+std::int64_t g_lane_ratio = 0;
+
+std::int64_t HyperMaxLane() {
+    const std::uint64_t key = game::GalaxyGeneration() * 1000003ULL + static_cast<std::uint64_t>(g_lane_total.load(std::memory_order_relaxed));
+    AcquireSRWLockShared(&g_lmax_lock);
+    if (g_lmax_key == key && g_lmax > 0) {
+        const std::int64_t r = g_lmax;
+        ReleaseSRWLockShared(&g_lmax_lock);
+        return r;
+    }
+    ReleaseSRWLockShared(&g_lmax_lock);
+    std::int64_t lmax = 0, ratio = 1000000;
+    ForEachSystem([&](std::uintptr_t sys) {
+        const int n = static_cast<int>(SafeReadPtr(sys + 0x65c) & 0xffffffffu);
+        const std::uintptr_t data = SafeReadPtr(sys + 0x650);
+        game::Pos a{};
+        const auto self = static_cast<std::uint32_t>(SafeReadPtr(sys + 8) & 0xffffffffu);
+        if (!game::SystemPositionById(self, &a)) return;
+        for (int k = 0; k < n && k < 4096 && data != 0; ++k) {
+            const auto len = static_cast<std::int64_t>(SafeReadPtr(data + static_cast<std::uintptr_t>(k) * 0x20 + 0x10));
+            const auto nb = static_cast<std::uint32_t>(SafeReadPtr(data + static_cast<std::uintptr_t>(k) * 0x20 + 8) & 0xffffffffu);
+            game::Pos b{};
+            if (!game::SystemPositionById(nb, &b)) continue;
+            const std::int64_t dx = b.x - a.x, dy = b.y - a.y;
+            const auto d = static_cast<std::int64_t>(ISqrt(static_cast<std::uint64_t>(dx * dx) + static_cast<std::uint64_t>(dy * dy)));
+            if (d > lmax) lmax = d;
+            if (d > 0 && len >= 0) {
+                const std::int64_t r = len * 1000000 / d;
+                if (r < ratio) ratio = r;
+            }
+        }
+    });
+    if (ratio < 0) ratio = 0;
+    FTL_LOG("path heuristic: longest hyperlane %lld (straight, fixed point), least length / straight ratio %lld / 1000000",
+            static_cast<long long>(lmax), static_cast<long long>(ratio));
+    AcquireSRWLockExclusive(&g_lmax_lock);
+    g_lmax = lmax;
+    g_lane_ratio = ratio;
+    g_lmax_key = key;
+    ReleaseSRWLockExclusive(&g_lmax_lock);
+    return lmax;
+}
+
+std::int64_t HeurF(std::int64_t d) {
+    const HeurRules& hr = t_heur_rules;
+    if (d <= 0) return 0;
+    const std::int64_t n = hr.range > 0 ? (d + hr.range - 1) / hr.range : 1;
+    std::int64_t slope = 0;
+    if (hr.kind == 1 && hr.anchor_type != 0) slope = EdgeTime(d, hr.anchor_type, hr.rules);
+    else if (hr.kind == 2 && hr.rules.warp_speed > 0) slope = d * 100000 / hr.rules.warp_speed;
+    else if (hr.kind == 4) {
+        // the length part of a hyperlane cost: by the fleet's speed, else the vanilla formula
+        const std::int64_t len = d / 1000 * hr.lane_ratio / 1000;  // the stored length of a lane this long, at least
+        slope = hr.rules.hyper_speed > 0 ? len * 100000 / hr.rules.hyper_speed
+                                          : AnchorCostFromLength(len) - *reinterpret_cast<const std::int64_t*>(g_edge_cost_base_var) - 100000;
+    }
+    return n * hr.per_jump + slope / 1000 * 999;
+}
+
+std::int64_t HeurDist(std::int64_t ax, std::int64_t ay, std::int64_t bx, std::int64_t by) {
+    const std::int64_t dx = bx - ax, dy = by - ay;
+    return static_cast<std::int64_t>(ISqrt(static_cast<std::uint64_t>(dx * dx) + static_cast<std::uint64_t>(dy * dy)));
+}
+
+std::int64_t HeurH(std::uintptr_t system) {
+    const std::uint32_t id = game::SystemId(system);
+    const auto it = t_heur_cache.find(id);
+    if (it != t_heur_cache.end()) return it->second;
+    game::Pos p{};
+    std::int64_t h = 0;
+    if (game::SystemPositionById(id, &p)) {
+        h = HeurF(HeurDist(p.x, p.y, t_heur.tx, t_heur.ty));
+        if (t_heur_dt >= 0 && t_heur_tele4) {
+            const TeleSet& ts = (*t_heur_tele4)[t_heur_kind_index];
+            const auto de = ts.dist.find(id);
+            std::int64_t d = -1;
+            if (de != ts.dist.end()) {
+                d = de->second;
+            } else {  // a system not in the table (rare): the slow way
+                for (const game::Pos& e : ts.pos) {
+                    const std::int64_t x = HeurDist(p.x, p.y, e.x, e.y);
+                    if (d < 0 || x < d) d = x;
+                }
+            }
+            if (d >= 0) {
+                const std::int64_t ht = HeurF(d) + HeurF(t_heur_dt);
+                if (ht < h) h = ht;
+            }
+        }
+    }
+    t_heur_cache.emplace(id, h);
+    return h;
+}
+
+void HeurBegin(const Rules* rules, std::uintptr_t from, std::uintptr_t to) {
+    t_heur.on = false;
+    if (rules == nullptr || from == 0 || to == 0 || g_orig_path_edge_cost == nullptr) return;
+    if (types::ModDefineFixed(types::ModDefine::kPathHeuristic) <= 0) return;
+    HeurRules hr;
+    hr.rules = *rules;
+    if (rules->ftl == Ftl::kWarp && rules->jump) {
+        if (rules->warp_range <= 0) return;
+        hr.kind = 2;
+        hr.range = rules->warp_range;
+        hr.per_jump = 100000 + (rules->jump_k > 0 ? rules->jump_k : 0);
+    } else if (rules->ftl == Ftl::kWarp) {
+        if (rules->warp_range <= 0 || rules->warp_speed <= 0) return;
+        hr.kind = 1;
+        hr.range = rules->warp_range;
+        hr.per_jump = 100000;
+    } else if (rules->ftl == Ftl::kWormhole) {
+        hr.kind = 3;
+        // the owner's longest station range (the same value the exit filter checks), not the largest possible one
+        hr.range = rules->warp_range > 0 && rules->warp_range < MaxWormholeRange() ? rules->warp_range : MaxWormholeRange();
+        hr.per_jump = 100000 + rules->wh_open_own;  // the cheapest opening: into an own system
+        if (hr.range <= 0) return;
+    } else {
+        // hyperspace: a hyperlane costs base + 1e5 + length x 1e5 / divisor (EdgeCost); R = the longest hyperlane
+        if (g_edge_cost_base_var == 0) return;
+        hr.kind = 4;
+        hr.range = HyperMaxLane();
+        AcquireSRWLockShared(&g_lmax_lock);
+        hr.lane_ratio = g_lane_ratio;
+        ReleaseSRWLockShared(&g_lmax_lock);
+        // per jump: the fleet's windup + winddown + 1 (SafeFleetEdgeCost), else the vanilla define cost
+        hr.per_jump = rules->hyper_speed > 0 ? rules->hyper_windup + rules->hyper_winddown + 100000
+                                             : *reinterpret_cast<const std::int64_t*>(g_edge_cost_base_var) + 100000;
+        if (hr.range <= 0 || hr.per_jump < 0) return;
+    }
+    game::Pos tp{};
+    if (!game::SystemPositionById(game::SystemId(to), &tp)) return;
+    t_heur_tele4 = TeleportSystems();
+    t_heur_kind_index = hr.kind == 4 ? 0 : hr.kind;  // 1 warp, 2 jump, 3 wormhole, 0 hyper
+    AcquireSRWLockShared(&g_tele_lock);
+    hr.anchor_type = g_anchor_type_ptr;
+    ReleaseSRWLockShared(&g_tele_lock);
+    if (hr.kind == 1 && hr.anchor_type == 0) return;
+    t_heur_rules = hr;
+    t_heur_cache.clear();
+    t_heur_dt = -1;
+    for (const game::Pos& e : (*t_heur_tele4)[t_heur_kind_index].pos) {
+        const std::int64_t d = HeurDist(tp.x, tp.y, e.x, e.y);
+        if (t_heur_dt < 0 || d < t_heur_dt) t_heur_dt = d;
+    }
+    t_heur.tx = tp.x;
+    t_heur.ty = tp.y;
+    t_heur.on = true;
+    t_heur.h_start = HeurH(from);
+    g_heur_searches.fetch_add(1, std::memory_order_relaxed);
+}
+
+// ---- A* for the country path cache A (length) - 2026-12-14 ----
+// Cache A (Country::PathCache 0x14083c920 -> Dijkstra 0x140841cf0) answers "path length from system A to system B"
+// for a country (empire distance, outpost cost, AI): one target, edge costs EdgeCost (no fleet: hyperlanes; a hidden
+// anchor like a hyperlane of the same length; other bypasses by their type). PathCacheFor sets the target; HookStepTime
+// adds h(to) - h(from). The search stores every sub-path of the found path in the cache (Dijkstra::Expand 0x14084d920:
+// g[j] - g[i]): the hook of Expand turns each node's g back into the true cost (g' + h(start) - h(node)) first.
+// h = min(F(D), F(dE) + F(dT)): F(d) = ceil(d / R) x C + the length part of a hyperlane cost for d x the least
+// length / straight ratio; R = the longest hyperlane (straight), at least NEIGHBOR_DISTANCE (anchor links of these
+// searches); C = HYPERLANE_WINDUP + 1e5; teleports: every system with a bypass that is no anchor (stations too).
+thread_local std::unordered_map<std::uint32_t, std::int64_t> t_cheur_cache;
+thread_local std::int64_t t_cheur_dt = -1;
+thread_local std::int64_t t_cheur_r = 0, t_cheur_c = 0, t_cheur_ratio = 1000000;
+std::atomic<long long> g_cheur_searches{0};
+
+std::int64_t CountryHeurF(std::int64_t d) {
+    if (d <= 0) return 0;
+    const std::int64_t n = t_cheur_r > 0 ? (d + t_cheur_r - 1) / t_cheur_r : 1;
+    const std::int64_t len = d / 1000 * t_cheur_ratio / 1000;
+    const std::int64_t slope = AnchorCostFromLength(len) - t_cheur_c;
+    return n * t_cheur_c + (slope > 0 ? slope / 1000 * 999 : 0);
+}
+
+std::int64_t CountryHeurH(std::uintptr_t system) {
+    const std::uint32_t id = game::SystemId(system);
+    const auto it = t_cheur_cache.find(id);
+    if (it != t_cheur_cache.end()) return it->second;
+    game::Pos p{};
+    std::int64_t h = 0;
+    if (game::SystemPositionById(id, &p)) {
+        h = CountryHeurF(HeurDist(p.x, p.y, t_cheur.tx, t_cheur.ty));
+        if (t_cheur_dt >= 0 && t_heur_tele4) {
+            const TeleSet& ts = (*t_heur_tele4)[4];
+            const auto de = ts.dist.find(id);
+            std::int64_t d = -1;
+            if (de != ts.dist.end()) {
+                d = de->second;
+            } else {
+                for (const game::Pos& e : ts.pos) {
+                    const std::int64_t x = HeurDist(p.x, p.y, e.x, e.y);
+                    if (d < 0 || x < d) d = x;
+                }
+            }
+            if (d >= 0) {
+                const std::int64_t ht = CountryHeurF(d) + CountryHeurF(t_cheur_dt);
+                if (ht < h) h = ht;
+            }
+        }
+    }
+    t_cheur_cache.emplace(id, h);
+    return h;
+}
+
+// System an edge of `system` leads to (hyperlane: its neighbour; bypass: the exit bypass's system), 0xffffffff unknown.
+std::uint32_t StepTargetSystem(std::uintptr_t system, int edge) {
+    const int lanes = static_cast<int>(SafeReadPtr(system + 0x65c) & 0xffffffffu);
+    if (edge >= 0 && edge < lanes) {
+        const std::uintptr_t data = SafeReadPtr(system + 0x650);
+        return data ? static_cast<std::uint32_t>(SafeReadPtr(data + static_cast<std::uintptr_t>(edge) * 0x20 + 8) & 0xffffffffu)
+                    : 0xffffffffu;
+    }
+    const std::uint32_t id = SafeTlsExitId(edge - lanes);
+    const std::uintptr_t b = game::BypassFromId(id);
+    if (b == 0) return 0xffffffffu;
+    if (types::ClassifyBypassType(game::BypassType(b)) == types::BypassClass::kWormholeStation) return BypassOwnerSystemId(b);
+    return game::BypassSystemId(b);
+}
+
+bool CountrySeesByDistance(std::uintptr_t country);
+// Starts A* for a cache A search a -> b (false: not possible, plain Dijkstra).
+bool CountryHeurBegin(std::uintptr_t country, std::uintptr_t a, std::uintptr_t b) {
+    if (types::ModDefineFixed(types::ModDefine::kPathHeuristic) <= 0 || g_edge_cost_base_var == 0 || t_conquest.on) return false;
+    game::Pos tp{};
+    if (a == 0 || b == 0 || !game::SystemPositionById(game::SystemId(b), &tp)) return false;
+    std::int64_t r = HyperMaxLane();
+    const std::int64_t nd = types::ModDefineFixed(types::ModDefine::kNeighborDistance);
+    if (CountrySeesByDistance(country) && nd > r) r = nd;
+    if (r <= 0) return false;
+    t_cheur_r = r;
+    t_cheur_c = static_cast<std::int64_t>(SafeReadPtr(g_edge_cost_base_var)) + 100000;
+    AcquireSRWLockShared(&g_lmax_lock);
+    t_cheur_ratio = g_lane_ratio > 0 ? g_lane_ratio : 1000000;
+    ReleaseSRWLockShared(&g_lmax_lock);
+    t_heur_tele4 = TeleportSystems();
+    t_cheur_dt = -1;
+    for (const game::Pos& e : (*t_heur_tele4)[4].pos) {
+        const std::int64_t d = HeurDist(tp.x, tp.y, e.x, e.y);
+        if (t_cheur_dt < 0 || d < t_cheur_dt) t_cheur_dt = d;
+    }
+    t_cheur_cache.clear();
+    t_cheur.tx = tp.x;
+    t_cheur.ty = tp.y;
+    t_cheur.on = true;
+    t_cheur.h_start = CountryHeurH(a);
+    g_cheur_searches.fetch_add(1, std::memory_order_relaxed);
+    return true;
+}
+
+// Dijkstra::Expand(out, target node, ?, list, ...): nodes {System*, parent, g}; g back to the true cost first.
+using DijkstraExpandFn = void(__fastcall*)(std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t,
+                                           std::uintptr_t, std::uintptr_t, std::uintptr_t);
+DijkstraExpandFn g_orig_dijkstra_expand = nullptr;
+
+void SafeTrueNodeCosts(std::uintptr_t node) {
+    __try {
+        for (int i = 0; i < 100000 && node != 0; ++i) {
+            const std::uintptr_t sys = *reinterpret_cast<const std::uintptr_t*>(node);
+            auto* g = reinterpret_cast<std::int64_t*>(node + 0x10);
+            if (sys != 0) *g = *g + t_cheur.h_start - CountryHeurH(sys);
+            node = *reinterpret_cast<const std::uintptr_t*>(node + 8);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
+void __fastcall HookDijkstraExpand(std::uintptr_t a1, std::uintptr_t node, std::uintptr_t a3, std::uintptr_t a4,
+                                   std::uintptr_t a5, std::uintptr_t a6, std::uintptr_t a7, std::uintptr_t a8) {
+    if (t_cheur.on && !t_active.on && node != 0) SafeTrueNodeCosts(node);
+    g_orig_dijkstra_expand(a1, node, a3, a4, a5, a6, a7, a8);
+}
+
+std::int64_t* __fastcall HookPathEdgeCost(std::int64_t* out, std::uintptr_t from, std::uintptr_t to, int edge,
+                                          std::uintptr_t params) {
+    std::int64_t* r = g_orig_path_edge_cost(out, from, to, edge, params);
+    if (t_edge_kind >= 0) g_kind_edges[t_edge_kind].fetch_add(1, std::memory_order_relaxed);
+    if (t_heur.on && out != nullptr && from != 0 && to != 0 && *out < kForbiddenEdgeCost) {
+        const std::int64_t raw = *out;
+        const std::int64_t hf = HeurH(from), ht = HeurH(to);
+        const std::int64_t c = raw + ht - hf;
+        if (c < 0) {
+            // inconsistent estimate (must not happen): the edge stays at 0, the path may be not the shortest
+            if (g_heur_negative.fetch_add(1, std::memory_order_relaxed) < 20) {
+                FTL_LOG("path heuristic: negative edge (kind %d) 0x%08x -> 0x%08x edge %d: cost %lld, h %lld -> %lld",
+                        t_heur_rules.kind, game::SystemId(from), game::SystemId(to), edge, static_cast<long long>(raw),
+                        static_cast<long long>(hf), static_cast<long long>(ht));
+            }
+        }
+        *out = c > 0 ? c : 0;
+        g_heur_edges.fetch_add(1, std::memory_order_relaxed);
+    }
+    return r;
+}
+
 // ---- Links between wormhole stations and anchors ----
-// A station is linked (both ways) with every anchor whose system is within kMaxWormholeRange
-// of the station's system, in the same hyperlane island. A wormhole fleet jumps
-// station -> anchor (out of the station system) or anchor -> station (into it).
+// A station may link (both ways) with every anchor whose system is within WORMHOLE_MAX_RANGE of the station's system, in
+// the same hyperlane island; stored are only the links within NEIGHBOR_DISTANCE, the longer ones are generated (Links by
+// rules). A wormhole fleet jumps station -> anchor (out of the station system) or anchor -> station (into it).
 bool StationAnchorLinkOk(std::uintptr_t station, std::uintptr_t anchor) {
     if (station == 0 || anchor == 0 || station == anchor) return false;
     const std::uint32_t ss = BypassOwnerSystemId(station);
@@ -3949,36 +4839,60 @@ bool StationAnchorLinkOk(std::uintptr_t station, std::uintptr_t anchor) {
     return same;
 }
 
+// Stored station <-> anchor links (within NEIGHBOR_DISTANCE): the stored list of the anchor of the station's system
+// (same island, not the station's own system - as StationAnchorLinkOk). Anchor -> stations: the inverse, cached until
+// the stations or the bypasses change.
 void AppendStationAnchors(std::uintptr_t station, std::uintptr_t list, bool include_inactive) {
-    const std::uintptr_t table = SafeReadPtr(game::BypassTableVar());
-    if (table == 0) return;
-    const auto count = static_cast<std::uint32_t>(SafeReadPtr(table + 0x20) & 0xffffffffu);
-    const std::uintptr_t entries = SafeReadPtr(table + 0x18);
-    for (std::uint32_t i = 0; i < count && entries != 0; ++i) {
-        const std::uintptr_t b = SafeReadPtr(entries + static_cast<std::uintptr_t>(i) * 0x10 + 8);
-        if (b == 0 || types::ClassifyBypassType(SafeReadPtr(b + 0x50)) != types::BypassClass::kWarpNode) continue;
+    const std::uintptr_t a = AnchorOfSystem(BypassOwnerSystemId(station));
+    if (a == 0) return;
+    std::vector<std::uint32_t> ids;
+    WithNeighborList(game::BypassType(a), static_cast<std::uint32_t>(SafeReadPtr(a + 8) & 0xffffffffu),
+                     [&](const NeighborList& l) { ids = l.stored; });
+    for (std::uint32_t id : ids) {
+        const std::uintptr_t b = game::BypassFromId(id);
+        if (b == 0 || types::ClassifyBypassType(game::BypassType(b)) != types::BypassClass::kWarpNode) continue;
         if (!include_inactive && (SafeReadPtr(b + 0x68) & 0xff) == 0) continue;
-        if (!StationAnchorLinkOk(station, b)) continue;
-        const auto id = static_cast<std::uint32_t>(SafeReadPtr(b + 8) & 0xffffffffu);
         g_append_id(list, &id);
     }
 }
 
+SRWLOCK g_anchor_st_lock = SRWLOCK_INIT;
+long long g_anchor_st_sig = -1;
+std::unordered_map<std::uint32_t, std::vector<std::uint32_t>> g_anchor_st;  // anchor id -> station ids (sorted)
+
 void AppendAnchorStations(std::uintptr_t anchor, std::uintptr_t list) {
-    EnsureStations();
-    std::vector<std::uint32_t> ids;
-    AcquireSRWLockShared(&g_st_lock);
-    for (const auto& kv : g_st_by_system) ids.insert(ids.end(), kv.second.begin(), kv.second.end());
-    ReleaseSRWLockShared(&g_st_lock);
-    std::sort(ids.begin(), ids.end());
-    for (std::uint32_t id : ids) {
-        const std::uintptr_t st = game::BypassFromId(id);
-        if (st != 0 && StationAnchorLinkOk(st, anchor)) g_append_id(list, &id);
+    const long long sig = NeighborSignature() * 31 + StationSignature();
+    AcquireSRWLockShared(&g_anchor_st_lock);
+    const bool fresh = g_anchor_st_sig == sig;
+    ReleaseSRWLockShared(&g_anchor_st_lock);
+    if (!fresh) {
+        std::unordered_map<std::uint32_t, std::vector<std::uint32_t>> m;
+        for (std::uint32_t sid : SortedStationIds()) {
+            const std::uintptr_t st = game::BypassFromId(sid);
+            if (st == 0) continue;
+            const std::uintptr_t a = AnchorOfSystem(BypassOwnerSystemId(st));
+            if (a == 0) continue;
+            WithNeighborList(game::BypassType(a), static_cast<std::uint32_t>(SafeReadPtr(a + 8) & 0xffffffffu),
+                             [&](const NeighborList& l) {
+                                 for (std::uint32_t id : l.stored) m[id].push_back(sid);
+                             });
+        }
+        AcquireSRWLockExclusive(&g_anchor_st_lock);
+        g_anchor_st.swap(m);
+        g_anchor_st_sig = sig;
+        ReleaseSRWLockExclusive(&g_anchor_st_lock);
     }
+    const auto self = static_cast<std::uint32_t>(SafeReadPtr(anchor + 8) & 0xffffffffu);
+    std::vector<std::uint32_t> ids;
+    AcquireSRWLockShared(&g_anchor_st_lock);
+    const auto it = g_anchor_st.find(self);
+    if (it != g_anchor_st.end()) ids = it->second;
+    ReleaseSRWLockShared(&g_anchor_st_lock);
+    for (std::uint32_t id : ids) g_append_id(list, &id);
 }
 
 void __fastcall HookGetConnections(std::uintptr_t bypass, std::uintptr_t list, std::uintptr_t flag) {
-    // Wormhole station: linked with the anchors within kMaxWormholeRange (same island).
+    // Wormhole station: its stored links (anchors within NEIGHBOR_DISTANCE, same island).
     if (bypass != 0 && SafeBypassConnectionValue(bypass) == types::kConnectionWormhole) {
         if (g_append_id != nullptr) AppendStationAnchors(bypass, list, (flag & 0xff) != 0);
         return;
@@ -3991,8 +4905,13 @@ void __fastcall HookGetConnections(std::uintptr_t bypass, std::uintptr_t list, s
     const auto self = static_cast<std::uint32_t>(SafeReadPtr(bypass + 8));
     const bool include_inactive = (flag & 0xff) != 0;
     long long appended = 0;
-    WithNeighbors(type, self, [&](const std::uint32_t* ids, std::size_t n) {
-        for (std::size_t k = 0; k < n; ++k) {
+    // warp anchors (not own-range types): only the neighbour links (Links by rules)
+    const bool rule_linked = types::ClassifyBypassType(type) == types::BypassClass::kWarpNode;
+    const std::int64_t nd = StoredLinkRange();
+    (void)nd;
+    WithNeighborList(type, self, [&](const NeighborList& l) {
+        const std::vector<std::uint32_t>& ids = rule_linked ? l.stored : l.ids;
+        for (std::size_t k = 0; k < ids.size(); ++k) {
             const std::uintptr_t b = game::BypassFromId(ids[k]);
             if (b == 0 || b == bypass || SafeReadPtr(b + 0x50) != type) continue;
             if (!include_inactive && (SafeReadPtr(b + 0x68) & 0xff) == 0) continue;
@@ -4017,13 +4936,16 @@ bool __fastcall HookCanConnect(std::uintptr_t a, std::uintptr_t b, char include_
         const int cb = SafeBypassConnectionValue(b);
         if (ca == types::kConnectionWormhole || cb == types::kConnectionWormhole) {
             // station <-> anchor only (vanilla would refuse: different types)
+            const std::int64_t nd = StoredLinkRange();
             if (ca == types::kConnectionWormhole && cb == types::kConnectionWarp &&
                 types::ClassifyBypassType(game::BypassType(b)) == types::BypassClass::kWarpNode) {
-                return StationAnchorLinkOk(a, b);
+                const std::int64_t d2 = StationAnchorD2(a, b);
+                return d2 >= 0 && d2 <= nd * nd;
             }
             if (cb == types::kConnectionWormhole && ca == types::kConnectionWarp &&
                 types::ClassifyBypassType(game::BypassType(a)) == types::BypassClass::kWarpNode) {
-                return StationAnchorLinkOk(b, a);
+                const std::int64_t d2 = StationAnchorD2(b, a);
+                return d2 >= 0 && d2 <= nd * nd;
             }
             return false;
         }
@@ -4037,7 +4959,9 @@ bool __fastcall HookCanConnect(std::uintptr_t a, std::uintptr_t b, char include_
     }
     const std::int64_t dx = pb.x - pa.x;
     const std::int64_t dy = pb.y - pa.y;
-    const std::int64_t r = types::LinkRange(game::BypassType(a));
+    // warp anchors: the stored links only (NEIGHBOR_DISTANCE; Links by rules); own-range types: their range
+    const std::uintptr_t ta = game::BypassType(a);
+    const std::int64_t r = types::ClassifyBypassType(ta) == types::BypassClass::kWarpNode ? StoredLinkRange() : types::LinkRange(ta);
     const std::int64_t d2 = dx * dx + dy * dy;
     const bool in_range = d2 <= r * r;
     (in_range ? g_warp_links : g_warp_links_far).fetch_add(1, std::memory_order_relaxed);
@@ -4590,20 +5514,18 @@ ResolvePairFn g_orig_resolve_pair = nullptr;
 std::atomic<int> g_log_pair{0};
 
 // Active connection of `b` into system `y_id`; 0 if none.
+// (stored and generated links: Links by rules)
 std::uintptr_t SafeLinkInto(std::uintptr_t b, std::uint32_t y_id, types::BypassClass want, std::uint32_t owner) {
-    __try {
-        const int n = *reinterpret_cast<const int*>(b + 0x4c);
-        const auto* ids = *reinterpret_cast<const std::uint32_t* const*>(b + 0x40);
-        for (int i = 0; i < n && ids != nullptr; ++i) {
-            const std::uintptr_t c = game::BypassFromId(ids[i]);
-            if (c == 0 || game::BypassSystemId(c) != y_id) continue;
-            if (types::ClassifyBypassType(game::BypassType(c)) != want) continue;
-            if (want == types::BypassClass::kWormholeStation && StationOwnerId(c) != owner) continue;
-            return c;
-        }
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-    }
-    return 0;
+    std::uintptr_t found = 0;
+    ForEachLink(b, INT64_MAX, true, [&](std::uint32_t id) {
+        if (found != 0) return;
+        const std::uintptr_t c = game::BypassFromId(id);
+        if (c == 0 || game::BypassSystemId(c) != y_id) return;
+        if (types::ClassifyBypassType(game::BypassType(c)) != want) return;
+        if (want == types::BypassClass::kWormholeStation && StationOwnerId(c) != owner) return;
+        found = c;
+    });
+    return found;
 }
 
 bool WormholePair(std::uintptr_t x, std::uintptr_t y, std::uint32_t owner, std::uintptr_t* entry, std::uintptr_t* exit) {
@@ -4655,7 +5577,7 @@ bool PairBypassUsable(std::uintptr_t b, Ftl ftl, bool jump = false) {
     return !(ftl == Ftl::kHyper && types::ClassifyBypassType(type) == types::BypassClass::kWarpNode);
 }
 
-// The game picks the first bypass of X with a link into Y (anchors link everywhere, so a hyperdrive
+// The game picks the first bypass of X with a link into Y (anchors of neighbour systems are linked, so a hyperdrive
 // fleet's relay step became an anchor step): the first pair the fleet may use instead.
 bool UsablePair(std::uintptr_t x, std::uintptr_t y, Ftl ftl, std::uintptr_t* entry, std::uintptr_t* exit, bool jump = false) {
     const std::uint32_t y_id = game::SystemId(y);
@@ -4665,14 +5587,16 @@ bool UsablePair(std::uintptr_t x, std::uintptr_t y, Ftl ftl, std::uintptr_t* ent
         const std::uintptr_t b =
             game::BypassFromId(static_cast<std::uint32_t>(SafeReadPtr(ids + 4 * static_cast<std::uintptr_t>(i)) & 0xffffffffu));
         if (b == 0 || (SafeReadPtr(b + 0x68) & 0xff) == 0 || !PairBypassUsable(b, ftl, jump)) continue;
-        const int nl = static_cast<int>(SafeReadPtr(b + 0x4c) & 0xffffffffu);
-        const std::uintptr_t links = SafeReadPtr(b + 0x40);
-        for (int j = 0; j < nl && j < 65536 && links != 0; ++j) {
-            const std::uintptr_t c = game::BypassFromId(
-                static_cast<std::uint32_t>(SafeReadPtr(links + 4 * static_cast<std::uintptr_t>(j)) & 0xffffffffu));
-            if (c == 0 || game::BypassSystemId(c) != y_id || !PairBypassUsable(c, ftl, jump)) continue;
+        std::uintptr_t found = 0;
+        ForEachLink(b, INT64_MAX, ftl == Ftl::kWormhole, [&](std::uint32_t id) {
+            if (found != 0) return;
+            const std::uintptr_t c = game::BypassFromId(id);
+            if (c == 0 || game::BypassSystemId(c) != y_id || !PairBypassUsable(c, ftl, jump)) return;
+            found = c;
+        });
+        if (found != 0) {
             *entry = b;
-            *exit = c;
+            *exit = found;
             return true;
         }
     }
@@ -4695,6 +5619,8 @@ void __fastcall HookResolvePair(std::uintptr_t x, std::uintptr_t y, std::uintptr
     if (fleet != 0 && x != 0 && y != 0 && types::FleetFtl(fleet).type == Ftl::kWormhole &&
         g_log_pair.fetch_add(1, std::memory_order_relaxed) < 30) {
     }
+    if (entry != nullptr) *entry = 0;
+    if (exit != nullptr) *exit = 0;
     g_orig_resolve_pair(x, y, entry, exit);
     if (x == 0 || y == 0 || entry == nullptr || exit == nullptr) return;
     // without a fleet (e.g. the relay lane colour of the map, 0x141066ef0: a lane is "connected" only
@@ -9076,6 +10002,135 @@ int SectorJumpsByDistance(std::uintptr_t country, std::uintptr_t from, std::uint
     return static_cast<int>(jumps);
 }
 
+// Sector jumps like the vanilla A* (fix 0.6.x, user request 2026-12-14): the path may pass only through the country's
+// own systems of the sector (system + 0x1598 owner, + 0x644 sector id; assign: also systems without a sector), and the
+// target. A step = another own system linked by the stored links of the hidden warp anchors (within NEIGHBOR_DISTANCE, same island; no
+// hyperlanes, no vanilla bypasses - the vanilla sector A* ignores bypasses too). Breadth-first, depth <= max_jumps.
+// The adjacency of the own systems is cached per country and day (+ the own system count); the owner / sector of a
+// node are read live (UpdateSectors changes them while it runs). Integer math: deterministic.
+// Prune and the sector editor (kUi) pass any own system (the vanilla editor A* checks only the owner; a system added in
+// the editor must not fall out at the next prune: user report 2026-12-14); assign / capital only own systems of the
+// sector (assign: also without a sector), as the vanilla A*.
+enum class SectorMode { kPrune, kAssign, kCapital, kUi };
+struct SectorAdj {
+    std::int64_t date = -1;
+    std::uint32_t hint = 0;   // size of the list at country + 0x3394 when built
+    std::uint32_t count = 0;  // own systems
+    std::unordered_map<std::uint32_t, std::vector<std::uint32_t>> adj;
+};
+SRWLOCK g_sector_adj_lock = SRWLOCK_INIT;
+std::unordered_map<std::uint32_t, SectorAdj> g_sector_adj;
+std::atomic<long long> g_sector_cut{0};
+
+// The country's own systems: every system whose owner (+0x1598) is the country. (Not the list at country + 0x3388: it
+// holds only part of them - user report 2026-12-22, late game: 32 of 60+ systems, the capital sector lost every system.)
+// Neighbours through the stored warp anchor links (within NEIGHBOR_DISTANCE).
+void BuildSectorAdj(std::uintptr_t country, SectorAdj* out) {
+    out->adj.clear();
+    const auto owner = static_cast<std::uint32_t>(SafeReadPtr(country + 0x20) & 0xffffffffu);
+    std::vector<std::uint32_t> own;
+    ForEachSystem([&](std::uintptr_t s) {
+        if (static_cast<std::uint32_t>(SafeReadPtr(s + 0x1598) & 0xffffffffu) == owner) own.push_back(game::SystemId(s));
+    });
+    // neighbours: the stored links of the system's hidden warp anchor (anchors within NEIGHBOR_DISTANCE, same hyperlane
+    // island - the graph of the country path searches; user decision 2026-12-22) into other own systems
+    for (std::uint32_t sid : own) {
+        auto& list = out->adj[sid];
+        const std::uintptr_t a = AnchorOfSystem(sid);
+        if (a == 0) continue;
+        std::vector<std::uint32_t> ids;
+        WithNeighborList(game::BypassType(a), static_cast<std::uint32_t>(SafeReadPtr(a + 8) & 0xffffffffu),
+                         [&](const NeighborList& l) { ids = l.stored; });
+        for (std::uint32_t bid : ids) {
+            const std::uintptr_t b = game::BypassFromId(bid);
+            const std::uint32_t ns = b ? game::BypassSystemId(b) : 0xffffffffu;
+            if (ns == 0xffffffffu || ns == sid) continue;
+            const std::uintptr_t sp = game::SystemFromId(ns);
+            if (sp != 0 && static_cast<std::uint32_t>(SafeReadPtr(sp + 0x1598) & 0xffffffffu) == owner) list.push_back(ns);
+        }
+    }
+    out->count = static_cast<std::uint32_t>(own.size());
+}
+
+int SectorBfs(std::uintptr_t country, std::uint32_t owner, std::uint32_t from, std::uint32_t to, SectorMode mode,
+              int sector_id, int limit) {
+    if (from == to) return 0;
+    const std::int64_t date = SafeGameDate();
+    const auto count = static_cast<std::uint32_t>(SafeReadPtr(country + 0x3394) & 0xffffffffu);
+    AcquireSRWLockExclusive(&g_sector_adj_lock);
+    SectorAdj& a = g_sector_adj[owner];
+    // rebuilt every day, when the list at +0x3394 changes size (a cheap hint), or when an own system is missing
+    auto own_missing = [&](std::uint32_t id) {
+        if (a.adj.count(id) != 0) return false;
+        const std::uintptr_t sp = game::SystemFromId(id);
+        return sp != 0 && static_cast<std::uint32_t>(SafeReadPtr(sp + 0x1598) & 0xffffffffu) == owner;
+    };
+    if (a.date != date || a.hint != count || own_missing(from) || own_missing(to)) {
+        BuildSectorAdj(country, &a);
+        a.date = date;
+        a.hint = count;
+    }
+    std::vector<std::pair<std::uint32_t, int>> queue;
+    std::unordered_set<std::uint32_t> seen;
+    queue.emplace_back(from, 0);
+    seen.insert(from);
+    int result = 0xffff;
+    for (std::size_t q = 0; q < queue.size() && result == 0xffff; ++q) {
+        const auto [s, d] = queue[q];
+        if (limit > 0 && d >= limit) continue;
+        const auto it = a.adj.find(s);
+        if (it == a.adj.end()) continue;
+        for (std::uint32_t nb : it->second) {
+            if (!seen.insert(nb).second) continue;
+            if (nb == to) {
+                result = d + 1;
+                break;
+            }
+            const std::uintptr_t sp = game::SystemFromId(nb);
+            if (sp == 0 || static_cast<std::uint32_t>(SafeReadPtr(sp + 0x1598) & 0xffffffffu) != owner) continue;
+            const int sec = static_cast<int>(SafeReadPtr(sp + 0x644) & 0xffffffffu);
+            if (mode != SectorMode::kPrune && mode != SectorMode::kUi &&
+                !(sec == sector_id || (mode == SectorMode::kAssign && sec == -1))) {
+                continue;
+            }
+            queue.emplace_back(nb, d + 1);
+        }
+    }
+    if (result == 0xffff) {
+        // diagnostics (user report 2026-12-22: the capital sector lost every system but the capital, late game)
+        static std::atomic<int> logs{0};
+        if (logs.fetch_add(1, std::memory_order_relaxed) < 20) {
+            game::Pos pf{}, pt{};
+            const bool hf = game::SystemPositionById(from, &pf), ht = game::SystemPositionById(to, &pt);
+            const long long dft = hf && ht ? static_cast<long long>(ISqrt(static_cast<std::uint64_t>((pf.x - pt.x) * (pf.x - pt.x) +
+                                                                                           (pf.y - pt.y) * (pf.y - pt.y)))) /
+                                                 types::kFixedOne
+                                           : -1;
+            const auto itf = a.adj.find(from);
+            const std::uintptr_t ts = game::SystemFromId(to);
+            FTL_LOG("sectors: NO ROUTE 0x%08x -> 0x%08x (mode %d, sector %d, limit %d): distance %lld, own systems %u (adj %zu), "
+                    "from in list %d (%zu neighbours), to in list %d, to owner 0x%08x sector %d, visited %zu",
+                    from, to, static_cast<int>(mode), sector_id, limit, dft, a.count, a.adj.size(), itf != a.adj.end() ? 1 : 0,
+                    itf != a.adj.end() ? itf->second.size() : 0, a.adj.count(to) ? 1 : 0,
+                    ts ? static_cast<unsigned>(SafeReadPtr(ts + 0x1598) & 0xffffffffu) : 0xffffffffu,
+                    ts ? static_cast<int>(SafeReadPtr(ts + 0x644) & 0xffffffffu) : -2, seen.size());
+        }
+    }
+    ReleaseSRWLockExclusive(&g_sector_adj_lock);
+    return result;
+}
+
+// Answer for a warp / wormhole country, -1 = vanilla (hyperlane country).
+int SectorJumpsOwn(std::uintptr_t country, std::uintptr_t from, std::uintptr_t to, SectorMode mode, int sector_id,
+                   std::uint16_t* max_jumps) {
+    if (country == 0 || !CountrySeesByDistance(country)) return -1;
+    const auto owner = static_cast<std::uint32_t>(SafeReadPtr(country + 0x20) & 0xffffffffu);
+    const int limit = max_jumps ? static_cast<int>(SafeReadPtr(reinterpret_cast<std::uintptr_t>(max_jumps)) & 0xffff) : 0;
+    const int j = SectorBfs(country, owner, game::SystemId(from), game::SystemId(to), mode, sector_id, limit);
+    if (j == 0xffff) g_sector_cut.fetch_add(1, std::memory_order_relaxed);
+    return j;
+}
+
 std::uint16_t SectorAnswer(int j, std::uint16_t* out) {
     if (j == 0xffff && out != nullptr) *out = 0xffff;
     return static_cast<std::uint16_t>(j);
@@ -9084,7 +10139,9 @@ std::uint16_t SectorAnswer(int j, std::uint16_t* out) {
 std::uint16_t __fastcall HookSectorPrune(std::uintptr_t from, std::uintptr_t to, std::uint16_t* out, std::uintptr_t owner,
                                          std::uintptr_t sector, std::uint16_t* max_jumps) {
     const std::uintptr_t country = owner ? game::CountryFromId(static_cast<std::uint32_t>(SafeReadPtr(owner) & 0xffffffffu)) : 0;
-    const int j = SectorJumpsByDistance(country, from, to, max_jumps);
+    const std::uintptr_t sec = sector ? SafeReadPtr(sector) : 0;  // Sector*: id at + 8
+    const int sid = sec ? static_cast<int>(SafeReadPtr(sec + 8) & 0xffffffffu) : -1;
+    const int j = SectorJumpsOwn(country, from, to, SectorMode::kPrune, sid, max_jumps);
     if (j < 0) return g_orig_sector_prune(from, to, out, owner, sector, max_jumps);
     return SectorAnswer(j, out);
 }
@@ -9092,7 +10149,9 @@ std::uint16_t __fastcall HookSectorPrune(std::uintptr_t from, std::uintptr_t to,
 std::uint16_t __fastcall HookSectorAssign(std::uintptr_t from, std::uintptr_t to, std::uint16_t* out, std::uintptr_t owner,
                                           std::uintptr_t sector, std::uint16_t* max_jumps) {
     const std::uintptr_t country = owner ? game::CountryFromId(static_cast<std::uint32_t>(SafeReadPtr(owner) & 0xffffffffu)) : 0;
-    const int j = SectorJumpsByDistance(country, from, to, max_jumps);
+    const std::uintptr_t sec = sector ? SafeReadPtr(sector) : 0;
+    const int sid = sec ? static_cast<int>(SafeReadPtr(sec + 8) & 0xffffffffu) : -1;
+    const int j = SectorJumpsOwn(country, from, to, SectorMode::kAssign, sid, max_jumps);
     if (j < 0) return g_orig_sector_assign(from, to, out, owner, sector, max_jumps);
     return SectorAnswer(j, out);
 }
@@ -9100,7 +10159,8 @@ std::uint16_t __fastcall HookSectorAssign(std::uintptr_t from, std::uintptr_t to
 std::uint16_t __fastcall HookSectorCapital(std::uintptr_t from, std::uintptr_t to, std::uint16_t* out, std::uintptr_t owner,
                                            std::uintptr_t sector, std::uint16_t* max_jumps) {
     const std::uintptr_t country = owner ? SafeReadPtr(owner) : 0;  // pointer to the country object
-    const int j = SectorJumpsByDistance(country, from, to, max_jumps);
+    const int sid = sector ? static_cast<int>(SafeReadPtr(sector) & 0xffffffffu) : -1;  // int* sector id (-1: new sector)
+    const int j = SectorJumpsOwn(country, from, to, SectorMode::kCapital, sid, max_jumps);
     if (j < 0) return g_orig_sector_capital(from, to, out, owner, sector, max_jumps);
     return SectorAnswer(j, out);
 }
@@ -9112,7 +10172,7 @@ SectorUiAStarFn g_orig_sector_ui = nullptr;
 
 std::uint16_t __fastcall HookSectorUi(std::uintptr_t from, std::uintptr_t to, std::uint16_t* out, std::uintptr_t country_pp) {
     const std::uintptr_t country = country_pp ? SafeReadPtr(country_pp) : 0;
-    const int j = SectorJumpsByDistance(country, from, to, nullptr);
+    const int j = SectorJumpsOwn(country, from, to, SectorMode::kUi, -1, nullptr);
     if (j < 0) return g_orig_sector_ui(from, to, out, country_pp);
     return SectorAnswer(j, out);
 }
@@ -9298,12 +10358,20 @@ bool SafeDistancePath(std::uintptr_t country, std::uintptr_t out, std::uintptr_t
 
 // Country path caches of the other countries (hyperspace): the game's own search, with the
 // country as the context of the bypass exit filter (no fleet there: see HookBuildBypassExits).
+bool CountryHeurBegin(std::uintptr_t country, std::uintptr_t a, std::uintptr_t b);
+constexpr bool kCountryHeuristic = false;
 std::uintptr_t PathCacheVanilla(int n, std::uintptr_t country, std::uintptr_t out, std::uintptr_t a, std::uintptr_t b,
                                 bool ftl = false) {
     const CountryCtx saved = t_country_ctx;
     t_country_ctx = MakeCountryCtx(country);
     t_country_ctx.ftl = ftl;
+    const CountryHeur saved_h = t_cheur;
+    t_cheur.on = false;
+    // off (2026-12-14): no gain measured - the teleport set of country searches (relays, gates, stations) is so dense
+    // that the estimate is near 0, and the bookkeeping made the searches slower; kept for a later rework
+    if (kCountryHeuristic && n == 0 && g_orig_dijkstra_expand != nullptr) CountryHeurBegin(country, a, b);
     const std::uintptr_t r = g_orig_path_cache[n](country, out, a, b);
+    t_cheur = saved_h;
     t_country_ctx = saved;
     return r;
 }
@@ -9356,6 +10424,160 @@ bool CountryPath(int n, std::uintptr_t country, std::uintptr_t out, std::uintptr
         return true;
     }
     return SafeDistancePath(country, out, a, b);
+}
+
+// ---- Searches without a fleet outside the dispatcher (the author's research notes "Поиски без флота вне диспетчера") ----
+// A) 0x140fc70c0: nearest system with fleets for a scripted fleet action (scripted_fleet_actions, target fleet; called
+//    from 0x140fc1970 = vtable 0x1425d4010 slot +0x38 with the fleet in RDX). Hooked like the home searches: the
+//    fleet's PathParams and rules.
+// B) 0x14148b1d0: expansion planner window - nearest shipyard to the planet (no fleet; the player's country): the
+//    country's own edges (as its path caches).
+using Pass8Fn = std::uintptr_t(__fastcall*)(std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t,
+                                            std::uintptr_t, std::uintptr_t, std::uintptr_t);
+Pass8Fn g_orig_script_target = nullptr, g_orig_script_nearest = nullptr, g_orig_planner_nearest = nullptr;
+thread_local std::uintptr_t t_script_fleet = 0;
+std::atomic<long long> g_script_searches{0}, g_planner_searches{0};
+
+std::uintptr_t __fastcall HookScriptTarget(std::uintptr_t a1, std::uintptr_t fleet, std::uintptr_t a3, std::uintptr_t a4,
+                                           std::uintptr_t a5, std::uintptr_t a6, std::uintptr_t a7, std::uintptr_t a8) {
+    const std::uintptr_t saved = t_script_fleet;
+    t_script_fleet = fleet;
+    const std::uintptr_t r = g_orig_script_target(a1, fleet, a3, a4, a5, a6, a7, a8);
+    t_script_fleet = saved;
+    return r;
+}
+
+std::uintptr_t __fastcall HookScriptNearest(std::uintptr_t a1, std::uintptr_t a2, std::uintptr_t a3, std::uintptr_t a4,
+                                            std::uintptr_t a5, std::uintptr_t a6, std::uintptr_t a7, std::uintptr_t a8) {
+    const std::uintptr_t fleet = t_script_fleet;
+    if (fleet == 0 || !IsFleetObject(fleet) || g_orig_params_init == nullptr) {
+        return g_orig_script_nearest(a1, a2, a3, a4, a5, a6, a7, a8);
+    }
+    alignas(16) std::uintptr_t params[64] = {};
+    HookPathParamsInit(params, fleet);  // sets t_last (the fleet's rules)
+    const Active saved = t_active;
+    const std::uintptr_t saved_params = t_search_params;
+    const bool match = t_last.fleet == fleet;
+    if (match && t_last.rules.ftl != Ftl::kHyper) SafeForbidHyperlanes(reinterpret_cast<std::uintptr_t>(params));
+    t_active = {match, t_last.rules};
+    t_search_params = match ? reinterpret_cast<std::uintptr_t>(params) : 0;
+    g_script_searches.fetch_add(1, std::memory_order_relaxed);
+    const std::uintptr_t r = g_orig_script_nearest(a1, a2, a3, a4, a5, a6, a7, a8);
+    t_search_params = saved_params;
+    t_active = saved;
+    return r;
+}
+
+std::uint32_t SafePlayerCountryId();
+
+std::uintptr_t __fastcall HookPlannerNearest(std::uintptr_t a1, std::uintptr_t a2, std::uintptr_t a3, std::uintptr_t a4,
+                                             std::uintptr_t a5, std::uintptr_t a6, std::uintptr_t a7, std::uintptr_t a8) {
+    const std::uint32_t pid = SafePlayerCountryId();
+    const std::uintptr_t country = pid != 0xffffffffu ? game::CountryFromId(pid) : 0;
+    if (country == 0) return g_orig_planner_nearest(a1, a2, a3, a4, a5, a6, a7, a8);
+    const CountryCtx saved = t_country_ctx;
+    t_country_ctx = MakeCountryCtx(country);
+    t_country_ctx.ftl = CountrySeesByDistance(country) && g_country_ftl_paths.load(std::memory_order_relaxed);
+    g_planner_searches.fetch_add(1, std::memory_order_relaxed);
+    const std::uintptr_t r = g_orig_planner_nearest(a1, a2, a3, a4, a5, a6, a7, a8);
+    t_country_ctx = saved;
+    return r;
+}
+
+// ---- Prethoryn Scourge invasion planning by warp jumps (user decision 2026-12-19) ----
+// The swarm AI target generator 0x140d53240 asks SystemsWithinJumps 0x140d34ec0(set, country, depth =
+// SWARM_INVASION_PLANNING_DEPTH, mode 2) - a BFS over hyperlanes only (ForEachNeighbour mode 2). The swarm flies by warp
+// (SWARM_WARP_DRIVE): after the game's answer the systems within `depth` warp jumps (its fleets' largest warp range, warp anchors)
+// of the swarm's own systems are added to the set (game insert 0x140c28d00, FNV-1a of the pointer), own systems not.
+using SystemsWithinJumpsFn = std::uintptr_t(__fastcall*)(std::uintptr_t set, std::uintptr_t country, int depth, int mode);
+SystemsWithinJumpsFn g_orig_within_jumps = nullptr;
+std::uintptr_t g_swarm_plan_ret = 0;
+using SysSetInsertFn = void*(__fastcall*)(std::uintptr_t set, void* out, std::uint32_t hash, const std::uintptr_t* key);
+SysSetInsertFn g_sys_set_insert = nullptr;
+std::atomic<long long> g_swarm_plans{0}, g_swarm_added{0};
+
+// Largest warp range among the country's warp fleets (the drive range comes from ship modifiers, not script fields).
+std::int64_t CountryFleetWarpRange(std::uint32_t cid) {
+    std::int64_t r = 0;
+    const std::uintptr_t table = game::FleetTableVar();
+    const std::uint32_t slots = game::TableSlots(table);
+    for (std::uint32_t i = 0; i < slots; ++i) {
+        const std::uintptr_t fleet = game::TableSlot(table, i);
+        if (fleet == 0 || !IsFleetObject(fleet) || game::FleetOwnerId(fleet) != cid) continue;
+        const types::FleetFtlInfo fi = types::FleetFtl(fleet);
+        if (fi.type == Ftl::kWarp && fi.warp_range > r) r = fi.warp_range;
+    }
+    return r;
+}
+
+bool SafeSysSetInsert(std::uintptr_t set, std::uintptr_t sys) {
+    __try {
+        std::uint32_t h = 0x811c9dc5u;
+        for (int i = 0; i < 8; ++i) {
+            h ^= static_cast<std::uint8_t>(sys >> (8 * i));
+            h *= 0x1000193u;
+        }
+        alignas(16) unsigned char out[32] = {};
+        g_sys_set_insert(set, out, h, &sys);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+std::uintptr_t __fastcall HookSystemsWithinJumps(std::uintptr_t set, std::uintptr_t country, int depth, int mode) {
+    const std::uintptr_t r = g_orig_within_jumps(set, country, depth, mode);
+    if (reinterpret_cast<std::uintptr_t>(_ReturnAddress()) != g_swarm_plan_ret || g_swarm_plan_ret == 0 || set == 0 ||
+        country == 0 || depth <= 0 || g_sys_set_insert == nullptr) {
+        return r;
+    }
+    const auto cid = static_cast<std::uint32_t>(SafeReadPtr(country + 0x20) & 0xffffffffu);
+    const std::int64_t range = CountryFleetWarpRange(cid);
+    if (range <= 0) {
+        static std::atomic<int> logs{0};
+        if (logs.fetch_add(1, std::memory_order_relaxed) < 3) {
+            FTL_LOG("swarm invasion planning: country 0x%08x has no warp fleets - hyperlanes only", cid);
+        }
+        return r;
+    }
+    std::unordered_set<std::uint32_t> seen;
+    std::vector<std::uint32_t> front;
+    ForEachSystem([&](std::uintptr_t s) {
+        const std::uint32_t id = game::SystemId(s);
+        if (game::SystemOwnerId(id) == cid && seen.insert(id).second) front.push_back(id);
+    });
+    const std::int64_t r2 = range * range;
+    long long added = 0;
+    for (int d = 0; d < depth && !front.empty(); ++d) {
+        std::vector<std::uint32_t> next;
+        for (std::uint32_t sid : front) {
+            const std::uintptr_t a = AnchorOfSystem(sid);
+            if (a == 0) continue;
+            std::vector<std::uint32_t> ids;
+            WithNeighborList(game::BypassType(a), static_cast<std::uint32_t>(SafeReadPtr(a + 8) & 0xffffffffu),
+                             [&](const NeighborList& l) {
+                                 for (std::size_t k = 0; k < l.ids.size(); ++k) {
+                                     if (l.d2[k] <= r2) ids.push_back(l.ids[k]);
+                                 }
+                             });
+            for (std::uint32_t bid : ids) {
+                const std::uintptr_t b = game::BypassFromId(bid);
+                const std::uint32_t ns = b ? game::BypassSystemId(b) : 0xffffffffu;
+                if (ns == 0xffffffffu || !seen.insert(ns).second) continue;
+                next.push_back(ns);
+                const std::uintptr_t sys = game::SystemFromId(ns);
+                if (sys != 0 && SafeSysSetInsert(set, sys)) ++added;
+            }
+        }
+        front.swap(next);
+    }
+    g_swarm_plans.fetch_add(1, std::memory_order_relaxed);
+    g_swarm_added.fetch_add(added, std::memory_order_relaxed);
+    if (g_swarm_plans.load(std::memory_order_relaxed) <= 3) {
+        FTL_LOG("swarm invasion planning: country 0x%08x, depth %d, warp range %lld: %lld systems added by warp jumps", cid,
+                depth, static_cast<long long>(range / types::kFixedOne), added);
+    }
+    return r;
 }
 
 std::uintptr_t __fastcall HookPathCache0(std::uintptr_t country, std::uintptr_t out, std::uintptr_t a, std::uintptr_t b) {
@@ -10339,20 +11561,17 @@ int FleetTargetsBfs(std::uintptr_t params, std::uintptr_t start, std::int64_t po
                 const std::uintptr_t b = game::BypassFromId(static_cast<std::uint32_t>(
                     SafeReadPtr(bl + static_cast<std::uintptr_t>(k) * 4) & 0xffffffffu));
                 if (b == 0 || !SafeBypassActive(b) || !HookKnowsBypass(country, b)) continue;
-                const int nlinks = static_cast<int>(SafeReadPtr(b + 0x4c) & 0xffffffffu);
-                const std::uintptr_t links = SafeReadPtr(b + 0x40);
-                for (int j = 0; j < nlinks && j < 65536 && links != 0; ++j) {
-                    const std::uintptr_t l = game::BypassFromId(
-                        static_cast<std::uint32_t>(SafeReadPtr(links + static_cast<std::uintptr_t>(j) * 4) & 0xffffffffu));
-                    if (l == 0) continue;
+                ForEachLink(b, rules.ftl == Ftl::kWarp ? rules.warp_range : INT64_MAX, rules.ftl == Ftl::kWormhole, [&](std::uint32_t lid) {
+                    const std::uintptr_t l = game::BypassFromId(lid);
+                    if (l == 0) return;
                     const std::uintptr_t n = game::SystemFromId(game::BypassSystemId(l));
-                    if (n == 0 || visited.count(n) || !HookKnowsBypass(country, l)) continue;
+                    if (n == 0 || visited.count(n) || !HookKnowsBypass(country, l)) return;
                     int oor = 0;
                     std::int64_t d2 = -1;
                     bool own_range = false;
-                    if (!KeepExit(l, rules, have_from ? &from : nullptr, &oor, &d2, &own_range)) continue;
+                    if (!KeepExit(l, rules, have_from ? &from : nullptr, &oor, &d2, &own_range)) return;
                     consider(n);
-                }
+                });
             }
         }
         front.swap(next);
@@ -11694,6 +12913,29 @@ bool ResolveTables() {
     }
     kTlsExitData = arr + 0x08;
     kTlsExitCount = arr + 0x14;
+    // its insert call: MOV R9D,[RBX+0x4c]; MOV RCX,RBP; MOV R8,[RBX+0x40]; MOV EDX,[RBP+0x14]; CALL insert
+    {
+        static const unsigned char pat[] = {0x44, 0x8B, 0x4B, 0x4C, 0x48, 0x8B, 0xCD, 0x4C, 0x8B, 0x43, 0x40, 0x8B, 0x55, 0x14, 0xE8};
+        for (int k = 0; k + static_cast<int>(sizeof(pat)) + 4 < 0x200; ++k) {
+            if (std::memcmp(d + k, pat, sizeof(pat)) == 0) {
+                g_exit_insert = reinterpret_cast<ExitInsertFn>(CallTarget(b + k + sizeof(pat) - 1));
+                break;
+            }
+        }
+        FTL_LOG("links by rules: exit insert %s", g_exit_insert ? "found" : "NOT FOUND (long links lost)");
+        // link list contains (0x1406f3040): the CALL in the search edge checks, LEA RCX,[RBX+0x38]; LEA RDX,[RSP+0x50];
+        // MOV [RSP+0x50],EAX; CALL (6 sites, one target)
+        const std::vector<std::uintptr_t> cs = sig::FindAll("48 8D 4B 38 48 8D 54 24 50 89 44 24 50 E8");
+        std::uintptr_t contains = 0;
+        bool same = !cs.empty();
+        for (std::uintptr_t s : cs) {
+            const std::uintptr_t c = CallTarget(s + 0xd);
+            if (contains == 0) contains = c;
+            else if (c != contains) same = false;
+        }
+        FTL_LOG("links by rules: link list contains %s (%zu call sites)", same && contains ? "found" : "NOT FOUND", cs.size());
+        g_link_contains_addr = same ? contains : 0;
+    }
     FTL_LOG("exit array: TLS + 0x%x (data +0x%llx, count +0x%llx)", arr,
             static_cast<unsigned long long>(kTlsExitData), static_cast<unsigned long long>(kTlsExitCount));
     if (d[0x63] != 0x48 || d[0x64] != 0x8B || d[0x65] != 0x1D) {
@@ -12294,6 +13536,7 @@ bool Install(bool dry_run) {
     {
         // FleetSearch_a4d0 + 0xa50: B9 20 00 00 00 = MOV ECX,0x20 at +0xa4b; E8 = node allocation
         const std::uintptr_t a4d0 = searches[5];
+        g_main_search_addr = a4d0;
         const auto* c = reinterpret_cast<const unsigned char*>(a4d0);
         if (c[0xa4b] == 0xB9 && c[0xa4c] == 0x20 && c[0xa50] == 0xE8) {
             g_alloc = reinterpret_cast<AllocFn>(CallTarget(a4d0 + 0xa50));
@@ -13313,6 +14556,106 @@ bool Install(bool dry_run) {
         }
         {
             {
+            // "where to return" searches: MOV dword [RBP + 0x58], 1; MOV [RSP + 0x20], RAX; CALL search; MOV RSI, [RBP + 0x60]
+            const auto sites = sig::FindAll("C7 45 58 01 00 00 00 48 89 44 24 20 E8 ?? ?? ?? ?? 48 8B 75 60", 8);
+            int hooked = 0;
+            for (std::size_t k = 0; k < sites.size() && k < 3; ++k) {
+                const std::uintptr_t target = CallTarget(sites[k] + 0xc);
+                if (target == 0) continue;
+                if (CreateHook("Fleet::HomeSearch", target, reinterpret_cast<void*>(kHomeDetours[hooked]),
+                               reinterpret_cast<void**>(&g_orig_home_search[hooked]))) {
+                    MH_QueueEnableHook(reinterpret_cast<LPVOID>(target));
+                    ++hooked;
+                }
+            }
+            FTL_LOG("home searches: %zu call sites, %d hooked", sites.size(), hooked);
+        }
+        {
+            // searches without a fleet outside the dispatcher; Scourge invasion planning by warp
+            const sig::Match st = sig::Find("48 89 54 24 10 48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 B8 D8 12 00 00");
+            const sig::Match sn = sig::Find("48 8D 8D 00 13 00 00 48 89 4C 24 28 4C 8D 8D 08 13 00 00 48 8B D0 48 8D 8D 98 00 00 00 E8");
+            const sig::Match pn = sig::Find("48 8D 8D C0 00 00 00 48 89 4C 24 20 4C 8D 4D 18 48 8B D0 48 8D 8D D0 00 00 00 E8");
+            const sig::Match sw = sig::Find("41 B1 02 44 8B 05 ?? ?? ?? ?? 48 8D 4D 07 E8");
+            const std::uintptr_t script_nearest = sn.count == 1 ? CallTarget(sn.address + 0x1d) : 0;
+            const std::uintptr_t planner_nearest = pn.count == 1 ? CallTarget(pn.address + 0x1a) : 0;
+            const std::uintptr_t within = sw.count == 1 ? CallTarget(sw.address + 0xe) : 0;
+            FTL_LOG("no-fleet searches: scripted target %s, its search %s, planner search %s, swarm planning %s",
+                    st.count == 1 ? "found" : "not found", script_nearest ? "found" : "not found",
+                    planner_nearest ? "found" : "not found", within ? "found" : "not found");
+            if (st.count == 1 && script_nearest != 0 &&
+                CreateHook("ScriptedFleetTarget", st.address, reinterpret_cast<void*>(&HookScriptTarget),
+                           reinterpret_cast<void**>(&g_orig_script_target)) &&
+                CreateHook("ScriptedNearestFleets", script_nearest, reinterpret_cast<void*>(&HookScriptNearest),
+                           reinterpret_cast<void**>(&g_orig_script_nearest))) {
+                MH_QueueEnableHook(reinterpret_cast<LPVOID>(st.address));
+                MH_QueueEnableHook(reinterpret_cast<LPVOID>(script_nearest));
+            }
+            if (planner_nearest != 0 && CreateHook("PlannerNearestShipyard", planner_nearest, reinterpret_cast<void*>(&HookPlannerNearest),
+                                                   reinterpret_cast<void**>(&g_orig_planner_nearest))) {
+                MH_QueueEnableHook(reinterpret_cast<LPVOID>(planner_nearest));
+            }
+            if (within != 0) {
+                // the set insert: in SystemsWithinJumps, LEA R9,[RDI+8]; MOV R8D,[RDI]; LEA RDX,[RBP-0x49]; LEA RCX,[RBP-0x29]; CALL
+                static const unsigned char pat[] = {0x4C, 0x8D, 0x4F, 0x08, 0x44, 0x8B, 0x07, 0x48, 0x8D, 0x55, 0xB7, 0x48, 0x8D, 0x4D, 0xD7, 0xE8};
+                const auto* fb = reinterpret_cast<const unsigned char*>(within);
+                for (int k = 0; k < 0x400; ++k) {
+                    if (std::memcmp(fb + k, pat, sizeof(pat)) == 0) {
+                        g_sys_set_insert = reinterpret_cast<SysSetInsertFn>(CallTarget(within + k + sizeof(pat) - 1));
+                        break;
+                    }
+                }
+                g_swarm_plan_ret = sw.address + 0x13;
+                if (g_sys_set_insert != nullptr &&
+                    CreateHook("SystemsWithinJumps", within, reinterpret_cast<void*>(&HookSystemsWithinJumps),
+                               reinterpret_cast<void**>(&g_orig_within_jumps))) {
+                    MH_QueueEnableHook(reinterpret_cast<LPVOID>(within));
+                }
+                FTL_LOG("swarm planning: set insert %s", g_sys_set_insert ? "found" : "not found");
+            }
+        }
+        {
+            // Links by rules: the edge checks must accept the generated links (else no generated exits at all)
+            if (g_link_contains_addr != 0 && g_exit_insert != nullptr &&
+                CreateHook("LinkListContains", g_link_contains_addr, reinterpret_cast<void*>(&HookLinkContains),
+                           reinterpret_cast<void**>(&g_orig_link_contains))) {
+                MH_QueueEnableHook(reinterpret_cast<LPVOID>(g_link_contains_addr));
+            } else {
+                g_exit_insert = nullptr;
+                FTL_LOG("links by rules: edge check hook missing - long links are NOT generated");
+            }
+        }
+        {
+            // Dijkstra::Expand: the CALL in the cache A search: MOV R9, [RBP + 0xd8]; MOV RDX, R13; MOV RBX, [RBP + 0xc0]; MOV RCX, RBX; CALL
+            const sig::Match ex2 = sig::Find("4C 8B 8D D8 00 00 00 49 8B D5 48 8B 9D C0 00 00 00 48 8B CB E8");
+            const std::uintptr_t expand = ex2.count == 1 ? CallTarget(ex2.address + 0x14) : 0;
+            FTL_LOG("country path heuristic: Dijkstra::Expand %s", expand ? "found" : "not found");
+            if (expand != 0 && CreateHook("Dijkstra::Expand", expand, reinterpret_cast<void*>(&HookDijkstraExpand),
+                                          reinterpret_cast<void**>(&g_orig_dijkstra_expand))) {
+                MH_QueueEnableHook(reinterpret_cast<LPVOID>(expand));
+            }
+        }
+        {
+            // fleet modifier getter: in the hyperdrive windup 0x140f4f920: MOV R8D, 0x58; MOV RDX, R14; LEA RCX, [RBP + 0x640]; CALL
+            const sig::Match fm = sig::Find("41 B8 58 00 00 00 49 8B D6 48 8D 8D 40 06 00 00 E8");
+            if (fm.count == 1) g_fleet_modifier = reinterpret_cast<FleetModifierFn>(CallTarget(fm.address + 0x10));
+            // HYPERLANE_WINDDOWN is registered right after HYPERLANE_WINDUP, 0x10 below it (4.6.2: 0x143396930 / 0x143396940)
+            if (g_edge_cost_base_var != 0) g_hyper_winddown_var = g_edge_cost_base_var - 0x10;
+            FTL_LOG("edge costs by fleet: modifier getter %s, hyperlane windup %lld / winddown %lld", g_fleet_modifier ? "found" : "not found",
+                    g_edge_cost_base_var ? static_cast<long long>(SafeReadPtr(g_edge_cost_base_var)) : -1LL,
+                    g_hyper_winddown_var ? static_cast<long long>(SafeReadPtr(g_hyper_winddown_var)) : -1LL);
+        }
+        {
+            // PathEdgeCost: CALL at + 0x601 of the main dispatcher search copy (4.6.2 0x140f831c0)
+            const std::uintptr_t main_search = g_main_search_addr;
+            const std::uintptr_t pec = main_search ? CallTarget(main_search + 0x601) : 0;
+            const std::uintptr_t pec2 = main_search ? CallTarget(main_search + 0x72f) : 0;
+            FTL_LOG("path heuristic: PathEdgeCost %s", pec != 0 && pec == pec2 ? "found" : "not found");
+            if (pec != 0 && pec == pec2 && CreateHook("PathEdgeCost", pec, reinterpret_cast<void*>(&HookPathEdgeCost),
+                                                      reinterpret_cast<void**>(&g_orig_path_edge_cost))) {
+                MH_QueueEnableHook(reinterpret_cast<LPVOID>(pec));
+            }
+        }
+        {
                 // Movement::Update: XOR R8D, R8D; LEA EDX, [R8 + 1]; MOV RCX, [RBX + 8]; CALL Fleet::GoMIA; TEST [RBX + 0x180]
                 const sig::Match mia = sig::Find("45 33 C0 41 8D 50 01 48 8B 4B 08 E8 ?? ?? ?? ?? F7 83 80 01 00 00 FA FF FF FF");
                 const std::uintptr_t go = mia.count == 1 ? CallTarget(mia.address + 0xb) : 0;
@@ -13555,6 +14898,25 @@ void LogStats() {
     FTL_LOG("stats: move orders refused the vanilla Jump fallback: %lld", g_move_jump_fallback_refused.load());
     FTL_LOG("stats: wormhole stations kept in foreign territory (not expelled): %lld", g_station_expel_skipped.load());
     FTL_LOG("stats: outpost costs as one jump (own wormhole station in the system): %lld", g_outpost_station_jumps.load());
+    FTL_LOG("stats: fleet home searches with fleet rules: %lld", g_home_searches.load());
+    FTL_LOG("stats: A* fleet searches %lld, reweighted edges %lld, negative (inconsistent) %lld", g_heur_searches.load(), g_heur_edges.load(), g_heur_negative.load());
+    FTL_LOG("stats: A* country path cache A searches %lld, negative (inconsistent) %lld", g_cheur_searches.load(), g_cheur_negative.load());
+    FTL_LOG("stats: links by rules: generated exits %lld in %lld exit lists (counted in batches of 4096 per thread)", g_gen_exits.load(), g_gen_exit_calls.load());
+    FTL_LOG("stats: links by rules: generated links accepted by the edge checks %lld (batches of 4096)", g_gen_contains.load());
+    FTL_LOG("stats: scripted fleet target searches with fleet rules %lld, expansion planner searches with country rules %lld, swarm plans by warp %lld (+%lld systems)", g_script_searches.load(), g_planner_searches.load(), g_swarm_plans.load(), g_swarm_added.load());
+    {
+        const char* names[4] = {"hyper", "warp", "jump", "wormhole"};
+        std::string s;
+        for (int k = 0; k < 4; ++k) {
+            const long long n = g_kind_searches[k].load(), e = g_kind_edges[k].load();
+            char buf[96];
+            std::snprintf(buf, sizeof(buf), "%s %lld searches, %lld edges/search; ", names[k], n, n > 0 ? e / n : 0LL);
+            s += buf;
+        }
+        FTL_LOG("stats: target searches (heuristic %s): %s", types::ModDefineFixed(types::ModDefine::kPathHeuristic) > 0 ? "on" : "off",
+                s.c_str());
+    }
+    FTL_LOG("stats: sector paths of warp / wormhole countries without an own-sector route: %lld", g_sector_cut.load());
     FTL_LOG("stats: mixed FTL fleets split %lld, not split while upgrading %lld", g_fleets_split.load(), g_split_skipped_upgrade.load());
     FTL_LOG("stats: neighbours by distance %lld, neighbor_to_system by FTL rules %lld, neighbour updates forced after load %lld",
             g_neighbor_by_distance.load(), g_nts_calls.load(), g_un_forced.load());

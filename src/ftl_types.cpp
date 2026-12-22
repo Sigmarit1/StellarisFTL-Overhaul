@@ -408,12 +408,13 @@ const ModDefineRule kModDefines[static_cast<int>(ModDefine::kCount)] = {
     {"JUMP_DRIVE_MOVE_WINDUP", 150},
     {"JUMP_DRIVE_MOVE_WINDDOWN", 50},
     {"OUTPOST_STATION_ONE_JUMP", 1},
+    {"PATH_HEURISTIC", 1},
 };
 std::atomic<std::int64_t> g_mod_defines[static_cast<int>(ModDefine::kCount)] = {
     {100 * kFixedOne}, {130 * kFixedOne}, {65 * kFixedOne},  {35 * kFixedOne},
     {1 * kFixedOne},   {8 * kFixedOne},   {200 * kFixedOne}, {130000},
     {130000},          {1 * kFixedOne},   {35 * kFixedOne},  {50 * kFixedOne},
-    {30 * kFixedOne},  {150 * kFixedOne}, {50 * kFixedOne}, {1 * kFixedOne},
+    {30 * kFixedOne},  {150 * kFixedOne}, {50 * kFixedOne}, {1 * kFixedOne}, {1 * kFixedOne},
 };
 }  // namespace
 
@@ -427,7 +428,8 @@ bool SetModDefine(const char* key, double units) {
     for (int i = 0; i < static_cast<int>(ModDefine::kCount); ++i) {
         if (std::strcmp(key, kModDefines[i].key) != 0) continue;
         const bool zero_ok = i == static_cast<int>(ModDefine::kWormholeStationQueue) ||
-                             i == static_cast<int>(ModDefine::kOutpostStationOneJump);
+                             i == static_cast<int>(ModDefine::kOutpostStationOneJump) ||
+                             i == static_cast<int>(ModDefine::kPathHeuristic);
         if (!(units > 0 || (zero_ok && units == 0)) || units > 100000) return false;
         g_mod_defines[i].store(static_cast<std::int64_t>(units * static_cast<double>(kFixedOne) + 0.5),
                                std::memory_order_relaxed);

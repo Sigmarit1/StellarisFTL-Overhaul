@@ -1,0 +1,65 @@
+# Stellaris FTL Overhaul: dormant marauders are neutral to dormant fallen empires.
+# In vanilla the marauder faction is hostile to all, but a fallen empire's fleets never reach it: they move by
+# hyperlanes and the AI attacks only near its borders. In this mod fallen empire warships carry jump drives that really
+# jump, so the fallen empires wiped the marauders out at the start of the game.
+# Kept in sync every ten years (on_game_start + on_decade_pulse): neutral while both sleep; hostile again (as in vanilla)
+# when the fallen empire awakens or the marauders change type (the Great Khan). The flag ftl_fe_neutral@<fallen empire>
+# on the marauders marks the neutrality set here, so that hostility set by other events is left alone.
+namespace = ftl_marauder
+
+event = {
+	id = ftl_marauder.1
+	hide_window = yes
+	is_triggered_only = yes
+
+	immediate = {
+		every_country = {
+			limit = { is_country_type = fallen_empire }
+			save_event_target_as = ftl_fe
+			every_country = {
+				limit = {
+					is_country_type = dormant_marauders
+					NOT = { has_country_flag = ftl_fe_neutral@event_target:ftl_fe }
+				}
+				set_faction_hostility = {
+					target = event_target:ftl_fe
+					set_hostile = no
+					set_neutral = yes
+					set_friendly = no
+				}
+				set_country_flag = ftl_fe_neutral@event_target:ftl_fe
+			}
+		}
+		every_country = {
+			limit = { NOT = { is_country_type = fallen_empire } }
+			save_event_target_as = ftl_fe
+			every_country = {
+				limit = { has_country_flag = ftl_fe_neutral@event_target:ftl_fe }
+				set_faction_hostility = {
+					target = event_target:ftl_fe
+					set_hostile = yes
+					set_neutral = no
+					set_friendly = no
+				}
+				remove_country_flag = ftl_fe_neutral@event_target:ftl_fe
+			}
+		}
+		every_country = {
+			limit = { is_country_type = fallen_empire }
+			save_event_target_as = ftl_fe
+			every_country = {
+				limit = {
+					NOT = { is_country_type = dormant_marauders }
+					has_country_flag = ftl_fe_neutral@event_target:ftl_fe
+				}
+				set_faction_hostility = {
+					target = event_target:ftl_fe
+					set_hostile = yes
+					set_neutral = no
+					set_friendly = no
+				}
+				remove_country_flag = ftl_fe_neutral@event_target:ftl_fe
+			}
+		}
+	}
+}

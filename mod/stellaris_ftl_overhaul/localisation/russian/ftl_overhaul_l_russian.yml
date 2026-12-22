@@ -109,6 +109,8 @@
  FAUNA_WARP_DRIVE_2_DESC:0 "$FTLO_FAUNA_WARP_DRIVE_BASE_DESC$"
  FAUNA_WARP_DRIVE_3:0 "Варп-орган фауны III"
  FAUNA_WARP_DRIVE_3_DESC:0 "$FTLO_FAUNA_WARP_DRIVE_BASE_DESC$"
+ SWARM_WARP_DRIVE:0 "Варп-орган напасти"
+ SWARM_WARP_DRIVE_DESC:0 "$FTLO_FAUNA_WARP_DRIVE_BASE_DESC$"
  BIO_WORMHOLE_DRIVE:0 "Орган подпространственной стабилизации"
  BIO_WORMHOLE_DRIVE_DESC:0 "Живой орган, удерживающий корабль в подпространстве червоточины. $WORMHOLE_DRIVE_DESC$"
  FAUNA_WORMHOLE_DRIVE:0 "Червоточинный орган фауны"
